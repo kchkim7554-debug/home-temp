@@ -1,0 +1,25 @@
+name: collect-temperature
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: collect-temperature
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 수집기 로직 자체 검사 (네트워크 없음)
+        run: python3 scripts/collect.py --selftest
+      - name: LG ThinQ 에서 실내온도 읽어 Firebase 에 저장
+        env:
+          THINQ_PAT: ${{ secrets.THINQ_PAT }}
+        run: python3 scripts/collect.py
