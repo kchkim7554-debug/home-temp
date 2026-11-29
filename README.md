@@ -42,6 +42,18 @@ python3 scripts/collect.py --selftest
 THINQ_PAT=... python3 scripts/collect.py --dry-run   # 실제 읽기만, 저장 안 함
 ```
 
+## 운영 확인 (수집이 도는지)
+
+```sh
+# 최근 실행 이력 (event=scheduled 이면 10분 자동 수집)
+gh run list -R kchkim7554-debug/home-temp -L 5
+
+# 마지막 측정값 · 오늘 기록 수
+curl -s https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/home_temp/latest.json
+```
+
+마지막 측정이 25분을 넘으면 앱 상단 배지가 `실시간` → `지연` 으로 바뀝니다.
+
 ## 파일
 
 | 파일 | 역할 |
