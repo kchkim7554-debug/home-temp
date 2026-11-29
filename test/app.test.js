@@ -115,15 +115,20 @@
   console.log("\n[6] 축 범위·눈금");
   {
     var sc = A.scaleFor([21.5, 23.0, 22.2], 2);
-    ok("최소값 아래로 내림", sc.min < 21.5, sc.min);
-    ok("최대값 위로 올림", sc.max > 23.0, sc.max);
-    eq("0.5 단위", Math.round(sc.min * 2) / 2, sc.min);
+    ok("최소값은 아래쪽 눈금", sc.min < 21.5, sc.min);
+    ok("최대값은 위쪽 눈금", sc.max > 23.0, sc.max);
+    eq("눈금 간격 1°", sc.step, 1);
+    eq("온도 눈금 4개", A.ticks(sc.min, sc.max, sc.step), [21, 22, 23, 24]);
     var flat = A.scaleFor([22, 22], 2);
     ok("값이 같아도 폭 2 이상", flat.max - flat.min >= 2, [flat.min, flat.max]);
+    var wide = A.scaleFor([19, 31], 2);
+    ok("넓은 범위는 간격이 커진다", wide.step >= 2, wide.step);
+    ok("넓은 범위도 눈금 5개 이하", A.ticks(wide.min, wide.max, wide.step).length <= 5,
+       A.ticks(wide.min, wide.max, wide.step));
     var emp = A.scaleFor([], 2);
     ok("값 없으면 empty", emp.empty === true);
-    eq("눈금 4개", A.ticks(20, 26, 4).length, 4);
-    eq("눈금 양끝", [A.ticks(20, 26, 4)[0], A.ticks(20, 26, 4)[3]], [20, 26]);
+    eq("눈금 21~24", A.ticks(21, 24, 1), [21, 22, 23, 24]);
+    eq("0.5° 눈금", A.ticks(21.5, 22.5, 0.5), [21.5, 22, 22.5]);
   }
 
   console.log("\n[7] 요약 통계");

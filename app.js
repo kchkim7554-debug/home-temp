@@ -175,28 +175,33 @@
     return out;
   }
 
-  /* 세로축 범위 — 0.5° 눈금, 최소 2° 폭 */
+  /* 세로축 범위 — 0.5/1/2/5° 눈금에 맞춰 딱 떨어지게, 눈금은 4개 안팎 */
   function scaleFor(values, minSpan) {
     var vals = (values || []).filter(function (v) { return typeof v === "number" && isFinite(v); });
-    if (!vals.length) return { min: 20, max: 26, empty: true };
+    if (!vals.length) return { min: 20, max: 26, step: 2, empty: true };
     var lo = Math.min.apply(null, vals);
     var hi = Math.max.apply(null, vals);
-    var span = minSpan || 2;
-    if (hi - lo < span) {
-      var mid = (hi + lo) / 2;
-      lo = mid - span / 2;
-      hi = mid + span / 2;
+    var span = Math.max(hi - lo, minSpan || 2);
+    var steps = [0.5, 1, 2, 5, 10, 20];
+    var step = steps[steps.length - 1];
+    for (var i = 0; i < steps.length; i++) {
+      if (span / steps[i] <= 3) { step = steps[i]; break; }
     }
-    lo = Math.floor(lo * 2) / 2 - 0.5;
-    hi = Math.ceil(hi * 2) / 2 + 0.5;
-    return { min: lo, max: hi, empty: false };
+    var pad = Math.max(0.5, (hi - lo) * 0.1);
+    var a = Math.floor((lo - pad) / step) * step;
+    var b = Math.ceil((hi + pad) / step) * step;
+    if (b - a < step * 2) b = a + step * 2;
+    a = Math.round(a * 100) / 100;
+    b = Math.round(b * 100) / 100;
+    return { min: a, max: b, step: step, empty: false };
   }
 
-  /* 축 눈금 값 목록 (4개) */
-  function ticks(min, max, count) {
-    var n = (count || 4) - 1;
+  /* 축 눈금 값 목록 */
+  function ticks(min, max, step) {
+    var s = step || 1;
     var out = [];
-    for (var i = 0; i <= n; i++) out.push(min + (max - min) * i / n);
+    var guard = 0;
+    for (var v = min; v <= max + 1e-9 && guard++ < 40; v = Math.round((v + s) * 100) / 100) out.push(v);
     return out;
   }
 
@@ -334,6 +339,7 @@
     loading: false,
     latest: null,
     daysLoaded: {},
+    firstDay: "",
     activeIdx: -1,
     geo: null
   };
@@ -399,11 +405,24 @@
     }).catch(function () {});
   }
 
+  /* 가장 오래된 기록의 날짜 — ‹ 버튼을 언제까지 열어 둘지 정한다 */
+  function loadFirstDay() {
+    return W.fetch(FB + "/logs.json?shallow=true", { cache: "no-store" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (obj) {
+        if (!obj || typeof obj !== "object") return;
+        var keys = Object.keys(obj).filter(function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k); }).sort();
+        if (keys.length) state.firstDay = keys[0];
+      })
+      .catch(function () {});
+  }
+
   /* ---------------- 현재 카드 ---------------- */
   function latestPoint() {
+    var fromLatest = null;
     var l = state.latest;
     if (l && isFinite(Number(l.ts))) {
-      return {
+      fromLatest = {
         ts: Number(l.ts), kst: l.kst || "",
         stand: numOrNull(l.stand && l.stand.temp),
         hum: numOrNull(l.stand && l.stand.humidity),
@@ -411,7 +430,10 @@
       };
     }
     var pts = state.points;
-    return pts.length ? pts[pts.length - 1] : null;
+    var fromPoints = pts.length ? pts[pts.length - 1] : null;
+    /* 둘 중 더 최근 것을 쓴다 — latest 저장이 한 박자 늦어도 화면은 최신으로 */
+    if (fromLatest && fromPoints) return fromPoints.ts > fromLatest.ts ? fromPoints : fromLatest;
+    return fromLatest || fromPoints;
   }
 
   function renderNow() {
@@ -425,7 +447,7 @@
       standEl.className = "temp" + (p.stand === null ? " na" : "");
       wallEl.className = "temp" + (p.wall === null ? " na" : "");
       setText($("standHum"), p.hum === null || p.hum === undefined ? "습도 --%" : "습도 " + Math.round(p.hum) + "%");
-      setText($("wallHum"), p.wall === null ? "측정값 없음" : "온도 " + fmt1(p.wall) + "°C");
+      setText($("wallHum"), p.wall === null ? "측정값 없음" : "습도 센서 없음");
       setText($("lastMeas"), p.kst || "");
       setText($("lastAgo"), " · " + relTime(p.ts, now));
 
@@ -495,11 +517,11 @@
     }
 
     /* 가로 눈금선 + 온도 눈금 */
-    ticks(sc.min, sc.max, 4).forEach(function (v) {
+    ticks(sc.min, sc.max, sc.step).forEach(function (v) {
       var y = yFor(v);
       svg.appendChild(el("line", { x1: padL, x2: w - padR, y1: y, y2: y, "class": "grid" }));
       var t = el("text", { x: padL - 4, y: y + 3, "class": "axis", "text-anchor": "end" });
-      t.textContent = (Math.round(v * 10) / 10).toFixed(0) + "°";
+      t.textContent = (Math.round(v * 10) / 10).toString() + "°";
       svg.appendChild(t);
     });
 
@@ -516,7 +538,8 @@
     var defs = el("defs", {});
     [["gs", "#38bdf8"], ["gw", "#fb923c"]].forEach(function (pair) {
       var g = el("linearGradient", { id: pair[0], x1: "0", y1: "0", x2: "0", y2: "1" });
-      g.appendChild(el("stop", { offset: "0%", "stop-color": pair[1], "stop-opacity": ".22" }));
+      g.appendChild(el("stop", { offset: "0%", "stop-color": pair[1], "stop-opacity": ".24" }));
+      g.appendChild(el("stop", { offset: "55%", "stop-color": pair[1], "stop-opacity": ".05" }));
       g.appendChild(el("stop", { offset: "100%", "stop-color": pair[1], "stop-opacity": "0" }));
       defs.appendChild(g);
     });
@@ -647,7 +670,7 @@
   function renderTable() {
     var body = $("tbody");
     var pts = inWindow(state.points, state.win);
-    var recent = pts.slice(-7).reverse();
+    var recent = pts.slice(-6).reverse();
     if (!recent.length) {
       body.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">' +
         "이 기간에는 측정값이 없습니다.</td></tr>";
@@ -674,7 +697,7 @@
     var now = Date.now();
     setText($("dateLbl"), dayLabel(state.anchor, now));
     $("nextDay").disabled = state.anchor >= dayKey(now);
-    $("prevDay").disabled = dayKey(dayStart(state.anchor) - DAY + HOUR) < "2026-11-29";
+    $("prevDay").disabled = !state.firstDay || state.anchor <= state.firstDay;
   }
 
   function renderAll(isError) {
@@ -719,6 +742,7 @@
       b.textContent = "⏳";
       hideTip();
       state.daysLoaded = {};
+      loadFirstDay();
       load(true).then(function () {
         b.classList.remove("on");
         b.textContent = "🔄 새로고침";
@@ -755,6 +779,7 @@
 
   function init() {
     bind();
+    loadFirstDay();
     load(true);
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
