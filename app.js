@@ -1,9 +1,10 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-11-29 · v2026.11.29a)
+   app.js — 우리집 실내온도 (2026-11-29 · v2026.11.29b)
    ---------------------------------------------------------------------
-   Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 측정값을 읽어
-   현재 온도 2개 · 기간별 꺾은선 그래프 · 요약 · 최근 표로 보여 준다.
-   그래프는 외부 라이브러리 없이 SVG 로 직접 그린다(터치·클릭 툴팁 포함).
+   Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도를 읽어
+     ① 첫 화면 — 현재 온도 2개 · 기간 선택 · 온도 그래프 · 습도 그래프
+     ② 통계 화면 — 선택 기간 최저·최고·평균과 최근 측정 표
+   로 보여 준다. 그래프는 외부 라이브러리 없이 SVG 로 직접 그린다.
    아래쪽 "순수 함수"는 DOM 없이도 돌아가 test/*.test.js 가 검사한다.
    ===================================================================== */
 (function () {
@@ -22,7 +23,6 @@
      순수 함수
      ---------------------------------------------------------------- */
 
-  /* KST 기준 연·월·일·시·분 */
   function kstParts(ms) {
     var d = new Date(Number(ms) + KST_OFFSET);
     return {
@@ -32,24 +32,21 @@
   }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
 
-  /* ms → "YYYY-MM-DD" (KST) */
   function dayKey(ms) {
     var p = kstParts(ms);
     return p.y + "-" + pad2(p.m) + "-" + pad2(p.d);
   }
 
-  /* "YYYY-MM-DD" → 그 날 KST 00:00 의 epoch ms */
   function dayStart(day) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
     if (!m) return NaN;
     return Date.UTC(+m[1], +m[2] - 1, +m[3]) - KST_OFFSET;
   }
 
-  /* "YYYY-MM-DD" 에 일수를 더한 날짜 키 */
   function shiftDay(day, n) {
     var start = dayStart(day);
     if (isNaN(start)) return day;
-    return dayKey(start + n * DAY + HOUR);   /* +1시간: 서머타임/반올림 여유 */
+    return dayKey(start + n * DAY + HOUR);
   }
 
   function daysBetween(fromDay, toDay) {
@@ -63,7 +60,6 @@
     return out;
   }
 
-  /* "YYYY-MM-DD" + "HHMM" → epoch ms */
   function keyToTs(day, hhmm) {
     var m = /^(\d{2})(\d{2})$/.exec(String(hhmm || ""));
     if (!m) return NaN;
@@ -102,7 +98,6 @@
     return out;
   }
 
-  /* 여러 날 점 배열을 합치고 ts 중복을 정리 */
   function mergeDays(listOfArrays) {
     var all = [];
     (listOfArrays || []).forEach(function (arr) {
@@ -114,7 +109,6 @@
     all.forEach(function (p) {
       var k = String(p.ts);
       if (seen[k]) {
-        /* 같은 시각이 두 번 오면 값이 있는 쪽을 남긴다 */
         var prev = out[seen[k] - 1];
         if (prev) {
           if (prev.stand === null && p.stand !== null) prev.stand = p.stand;
@@ -148,7 +142,7 @@
     });
   }
 
-  /* 점 배열 → 한 방의 [{ts, v}] (값 없는 시각은 뺀다) */
+  /* 점 배열 → 한 계열 [{ts, v}] (값 없는 시각은 뺀다). room: stand | wall | hum */
   function series(points, room) {
     var out = [];
     (points || []).forEach(function (p) {
@@ -159,7 +153,6 @@
     return out;
   }
 
-  /* 값이 끊긴 곳에서 선을 나눈다 — [ [점...], [점...] ] */
   function segments(ser, gapMs) {
     var gap = gapMs || GAP_MS;
     var out = [];
@@ -196,7 +189,6 @@
     return { min: a, max: b, step: step, empty: false };
   }
 
-  /* 축 눈금 값 목록 */
   function ticks(min, max, step) {
     var s = step || 1;
     var out = [];
@@ -224,7 +216,6 @@
     return (Math.round(v * 10) / 10).toFixed(1);
   }
 
-  /* 가장 가까운 시각의 점 인덱스 */
   function nearestIndex(points, x, xFor) {
     if (!points || !points.length) return -1;
     var best = -1, bestD = Infinity;
@@ -245,7 +236,6 @@
     return Math.floor(d / DAY) + "일 전";
   }
 
-  /* 실시간 배지 상태: live / stale / none */
   function liveState(latestTs, now) {
     if (!isFinite(latestTs) || latestTs <= 0) return "none";
     return (now - latestTs) <= STALE_MS ? "live" : "stale";
@@ -262,20 +252,27 @@
 
   function stepFor(period) { return period === "7d" ? 7 : 1; }
 
-  /* 툴팁 문구 */
-  function tipHTML(pt, tie) {
+  /* 툴팁 — 온도(두 방) */
+  function tipHTML(pt) {
     var p = kstParts(pt.ts);
     var t = p.y + "." + pad2(p.m) + "." + pad2(p.d) + " " + pad2(p.hh) + ":" + pad2(p.mm);
     var lines = ['<div class="t">' + t + "</div>"];
-    lines.push('<div><b style="color:#38bdf8">거실</b> ' +
-      (pt.stand === null ? "--" : fmt1(pt.stand) + "°") +
-      (pt.hum === null || pt.hum === undefined ? "" : ' <span style="color:#8fb3a8">💧' + Math.round(pt.hum) + "%</span>") + "</div>");
-    lines.push('<div><b style="color:#fb923c">정호 방</b> ' +
-      (pt.wall === null ? "--" : fmt1(pt.wall) + "°") + "</div>");
+    lines.push('<div><b style="color:#0e86c9">거실</b> ' +
+      (pt.stand === null || pt.stand === undefined ? "--" : fmt1(pt.stand) + "°") + "</div>");
+    lines.push('<div><b style="color:#ef7d1a">정호 방</b> ' +
+      (pt.wall === null || pt.wall === undefined ? "--" : fmt1(pt.wall) + "°") + "</div>");
     return lines.join("");
   }
 
-  /* 선 하나의 path — points 는 [{ts,v}] */
+  /* 툴팁 — 습도(거실) */
+  function tipHumHTML(pt) {
+    var p = kstParts(pt.ts);
+    var t = p.y + "." + pad2(p.m) + "." + pad2(p.d) + " " + pad2(p.hh) + ":" + pad2(p.mm);
+    var v = (pt.hum === null || pt.hum === undefined) ? "--" : Math.round(pt.hum) + "%";
+    return '<div class="t">' + t + "</div>" +
+      '<div><b style="color:#10a394">거실 습도</b> ' + v + "</div>";
+  }
+
   function linePath(pts, xFor, yFor) {
     if (!pts || !pts.length) return "";
     var d = "M" + xFor(pts[0].ts).toFixed(1) + " " + yFor(pts[0].v).toFixed(1);
@@ -285,10 +282,8 @@
     return d;
   }
 
-  /* 가로축 눈금 — 기간 길이에 따라 개수·표기를 바꾼다 */
   function xTicks(win, period) {
     var out = [];
-    var span = win.end - win.start;
     if (period === "7d") {
       var day = dayKey(win.start);
       for (var i = 0; i < 7; i++) {
@@ -299,7 +294,7 @@
       }
       return out;
     }
-    var stepH = period === "today" ? 6 : 6;
+    var stepH = 6;
     var first = kstParts(win.start);
     var startH = Math.ceil(first.hh / stepH) * stepH;
     var t = dayStart(dayKey(win.start)) + startH * HOUR;
@@ -320,7 +315,7 @@
     periodWindow: periodWindow, inWindow: inWindow, series: series, segments: segments,
     scaleFor: scaleFor, ticks: ticks, stats: stats, fmt1: fmt1, nearestIndex: nearestIndex,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
-    tipHTML: tipHTML, linePath: linePath, xTicks: xTicks
+    tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks
   };
   try { W.__homeTempTest = API; } catch (e) {}
 
@@ -331,17 +326,21 @@
   if (!doc || !doc.getElementById || !doc.createElement) return;
 
   var $ = function (id) { return doc.getElementById(id); };
+  var NS = "http://www.w3.org/2000/svg";
+
+  var COLORS = { stand: "#0e86c9", wall: "#ef7d1a", hum: "#10a394" };
+
   var state = {
     period: "today",
     anchor: dayKey(Date.now()),
     points: [],
     win: null,
-    loading: false,
     latest: null,
-    daysLoaded: {},
     firstDay: "",
-    activeIdx: -1,
-    geo: null
+    daysLoaded: {},
+    loading: false,
+    view: "home",
+    charts: {}
   };
 
   function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
@@ -378,7 +377,6 @@
         return parsed;
       }).catch(function () { state.daysLoaded[day] = []; return []; });
     });
-    /* 오늘 데이터는 매번 새로 받는다 */
     return Promise.all(jobs)
       .then(function (arrs) {
         state.points = mergeDays(arrs);
@@ -395,7 +393,6 @@
       });
   }
 
-  /* 최신 값만 가볍게 확인 — 1분마다 */
   function pollLatest() {
     return getJSON("latest").then(function (latest) {
       if (!latest) return;
@@ -412,7 +409,7 @@
       .then(function (obj) {
         if (!obj || typeof obj !== "object") return;
         var keys = Object.keys(obj).filter(function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k); }).sort();
-        if (keys.length) state.firstDay = keys[0];
+        if (keys.length) { state.firstDay = keys[0]; renderChrome(); }
       })
       .catch(function () {});
   }
@@ -431,7 +428,6 @@
     }
     var pts = state.points;
     var fromPoints = pts.length ? pts[pts.length - 1] : null;
-    /* 둘 중 더 최근 것을 쓴다 — latest 저장이 한 박자 늦어도 화면은 최신으로 */
     if (fromLatest && fromPoints) return fromPoints.ts > fromLatest.ts ? fromPoints : fromLatest;
     return fromLatest || fromPoints;
   }
@@ -452,8 +448,7 @@
       setText($("lastAgo"), " · " + relTime(p.ts, now));
 
       var st = liveState(p.ts, now);
-      var badge = $("liveBadge");
-      badge.className = "badge" + (st === "live" ? "" : st === "stale" ? " stale" : " none");
+      $("liveBadge").className = "badge" + (st === "live" ? "" : st === "stale" ? " stale" : " none");
       setText($("liveTxt"), st === "live" ? "실시간" : st === "stale" ? "지연" : "대기");
       setText($("subLine"), st === "live"
         ? "10분마다 자동 측정 · LG ThinQ"
@@ -472,12 +467,37 @@
     }
   }
 
-  /* ---------------- 그래프 ---------------- */
-  function renderChart() {
-    var svg = $("svg");
-    var box = $("chart");
-    var w = Math.max(280, Math.round(box.clientWidth || 360));
-    var h = Math.round(box.clientHeight || 168);
+  /* ---------------- 그래프 (공통) ---------------- */
+  function el(name, attrs) {
+    var e = doc.createElementNS(NS, name);
+    for (var k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) e.setAttribute(attrs[k] === undefined ? "" : k, attrs[k]);
+    return e;
+  }
+
+  function drawChart(name) {
+    var cfg = {
+      temp: {
+        svg: $("svgTemp"), host: $("chartTemp"), tip: $("tipTemp"),
+        empty: $("emptyTemp"), note: $("noteTemp"), rangeLbl: $("rangeTemp"),
+        lines: [
+          { room: "wall", color: COLORS.wall, grad: "gtw" },
+          { room: "stand", color: COLORS.stand, grad: "gts" }
+        ],
+        minSpan: 2, unit: "°", tipFn: tipHTML, dec: 1
+      },
+      hum: {
+        svg: $("svgHum"), host: $("chartHum"), tip: $("tipHum"),
+        empty: $("emptyHum"), note: null, rangeLbl: $("rangeHum"),
+        lines: [{ room: "hum", color: COLORS.hum, grad: "ghh" }],
+        minSpan: 10, unit: "%", tipFn: tipHumHTML, dec: 0
+      }
+    }[name];
+
+    if (!cfg || !cfg.svg || !cfg.host) return;
+
+    var svg = cfg.svg;
+    var w = Math.max(280, Math.round(cfg.host.clientWidth || 360));
+    var h = Math.round(cfg.host.clientHeight || (name === "hum" ? 96 : 140));
     var padL = 27, padR = 7, padT = 9, padB = 16;
     var iw = w - padL - padR, ih = h - padT - padB;
 
@@ -487,296 +507,329 @@
 
     var win = state.win;
     var pts = inWindow(state.points, win);
-    var sStand = series(pts, "stand");
-    var sWall = series(pts, "wall");
-    var allVals = sStand.map(function (p) { return p.v; }).concat(sWall.map(function (p) { return p.v; }));
+    var allVals = [];
+    var seriesMap = {};
+    cfg.lines.forEach(function (ln) {
+      var s = series(pts, ln.room);
+      seriesMap[ln.room] = s;
+      s.forEach(function (p) { allVals.push(p.v); });
+    });
 
-    setText($("rangeLbl"), sStand.length || sWall.length
-      ? fmt1(Math.min.apply(null, allVals)) + "~" + fmt1(Math.max.apply(null, allVals)) + "°"
+    function num2(v) { return cfg.dec ? fmt1(v) : String(Math.round(v)); }
+    setText(cfg.rangeLbl, allVals.length
+      ? num2(Math.min.apply(null, allVals)) + "~" + num2(Math.max.apply(null, allVals)) + cfg.unit
       : "");
 
-    var empty = $("emptyChart");
-    var note = $("chartNote");
     if (!allVals.length) {
-      empty.hidden = false;
-      if (note) note.hidden = true;
-      state.geo = null;
+      if (cfg.empty) cfg.empty.hidden = false;
+      if (cfg.note) cfg.note.hidden = true;
+      state.charts[name] = null;
+      svg.onpointerdown = svg.onpointermove = svg.onpointerup = svg.onpointerleave = null;
       return;
     }
-    empty.hidden = true;
+    if (cfg.empty) cfg.empty.hidden = true;
 
     /* 수집을 막 시작해 점이 오른쪽 끝에 몰려 있을 때 — 안내 한 줄 */
-    if (note) {
+    if (cfg.note) {
       var tsList = pts.map(function (p) { return p.ts; });
       var dataSpan = tsList.length > 1 ? Math.max.apply(null, tsList) - Math.min.apply(null, tsList) : 0;
       var winSpan = Math.max(1, win.end - win.start);
-      if (tsList.length >= 1 && dataSpan < winSpan * 0.15) {
+      if (dataSpan < winSpan * 0.15) {
         var q0 = kstParts(Math.min.apply(null, tsList));
-        note.innerHTML = "<b>" + pad2(q0.hh) + ":" + pad2(q0.mm) + "부터 수집 중</b>" +
-          "<br>10분마다 쌓이는 값이 선으로 이어집니다";
-        note.hidden = false;
+        cfg.note.innerHTML = "<b>" + pad2(q0.hh) + ":" + pad2(q0.mm) + "부터 수집 중</b> · 곧 선으로 이어집니다";
+        cfg.note.hidden = false;
       } else {
-        note.hidden = true;
+        cfg.note.hidden = true;
       }
     }
 
     var span = Math.max(1, win.end - win.start);
     var xFor = function (ts) { return padL + (ts - win.start) / span * iw; };
-    var sc = scaleFor(allVals, 2);
+    var sc = scaleFor(allVals, cfg.minSpan);
     var yFor = function (v) { return padT + (sc.max - v) / (sc.max - sc.min) * ih; };
-    state.geo = { padL: padL, iw: iw, padT: padT, ih: ih, xFor: xFor, w: w, h: h, win: win };
 
-    var NS = "http://www.w3.org/2000/svg";
-    function el(name, attrs) {
-      var e = doc.createElementNS(NS, name);
-      for (var k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) e.setAttribute(k, attrs[k]);
-      return e;
-    }
-
-    /* 가로 눈금선 + 온도 눈금 */
+    /* 눈금선 + 세로축 눈금 */
     ticks(sc.min, sc.max, sc.step).forEach(function (v) {
       var y = yFor(v);
       svg.appendChild(el("line", { x1: padL, x2: w - padR, y1: y, y2: y, "class": "grid" }));
       var t = el("text", { x: padL - 4, y: y + 3, "class": "axis", "text-anchor": "end" });
-      t.textContent = (Math.round(v * 10) / 10).toString() + "°";
+      t.textContent = (cfg.dec ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString()) + cfg.unit;
       svg.appendChild(t);
     });
 
-    /* 세로 날짜/시각 눈금 */
+    /* 가로축 */
     xTicks(win, state.period).forEach(function (t) {
       if (t.ts < win.start - 1000 || t.ts > win.end + 1000) return;
-      var x = xFor(t.ts);
-      var e = el("text", { x: x, y: h - 4, "class": "axis", "text-anchor": "middle" });
+      var e = el("text", { x: xFor(t.ts), y: h - 4, "class": "axis", "text-anchor": "middle" });
       e.textContent = t.label;
       svg.appendChild(e);
     });
 
     /* 영역 그라데이션 */
     var defs = el("defs", {});
-    [["gs", "#38bdf8"], ["gw", "#fb923c"]].forEach(function (pair) {
-      var g = el("linearGradient", { id: pair[0], x1: "0", y1: "0", x2: "0", y2: "1" });
-      g.appendChild(el("stop", { offset: "0%", "stop-color": pair[1], "stop-opacity": ".24" }));
-      g.appendChild(el("stop", { offset: "55%", "stop-color": pair[1], "stop-opacity": ".05" }));
-      g.appendChild(el("stop", { offset: "100%", "stop-color": pair[1], "stop-opacity": "0" }));
+    cfg.lines.forEach(function (ln) {
+      var g = el("linearGradient", { id: ln.grad, x1: "0", y1: "0", x2: "0", y2: "1" });
+      g.appendChild(el("stop", { offset: "0%", "stop-color": ln.color, "stop-opacity": ".22" }));
+      g.appendChild(el("stop", { offset: "55%", "stop-color": ln.color, "stop-opacity": ".05" }));
+      g.appendChild(el("stop", { offset: "100%", "stop-color": ln.color, "stop-opacity": "0" }));
       defs.appendChild(g);
     });
     svg.appendChild(defs);
 
-    function drawSeries(ser, color, gradId) {
+    cfg.lines.forEach(function (ln) {
+      var ser = seriesMap[ln.room];
       segments(ser, GAP_MS).forEach(function (seg) {
-        var span = seg.length > 1 ? xFor(seg[seg.length - 1].ts) - xFor(seg[0].ts) : 0;
-        /* 점이 한 곳에 몰려 있을 때는 아래를 채우지 않는다(세로 띠처럼 보임) */
-        if (seg.length > 1 && span >= 24) {
+        var segSpan = seg.length > 1 ? xFor(seg[seg.length - 1].ts) - xFor(seg[0].ts) : 0;
+        if (seg.length > 1 && segSpan >= 24) {
           var area = linePath(seg, xFor, yFor);
           area += "L" + xFor(seg[seg.length - 1].ts).toFixed(1) + " " + (padT + ih).toFixed(1);
           area += "L" + xFor(seg[0].ts).toFixed(1) + " " + (padT + ih).toFixed(1) + "Z";
-          svg.appendChild(el("path", { d: area, fill: "url(#" + gradId + ")", stroke: "none" }));
+          svg.appendChild(el("path", { d: area, fill: "url(#" + ln.grad + ")", stroke: "none" }));
         }
         svg.appendChild(el("path", {
-          d: linePath(seg, xFor, yFor), fill: "none", stroke: color, "stroke-width": "2.2",
+          d: linePath(seg, xFor, yFor), fill: "none", stroke: ln.color, "stroke-width": "2.2",
           "stroke-linejoin": "round", "stroke-linecap": "round"
         }));
       });
       /* 점이 적을 때는 점을 찍어 준다 — 수집 첫날에도 값이 보이도록 */
       if (ser.length && ser.length <= 40) {
         ser.forEach(function (p) {
-          svg.appendChild(el("circle", {
-            cx: xFor(p.ts), cy: yFor(p.v), r: 2.1, fill: color, "fill-opacity": ".9"
-          }));
+          svg.appendChild(el("circle", { cx: xFor(p.ts), cy: yFor(p.v), r: 2.1, fill: ln.color, "fill-opacity": ".9" }));
         });
       }
-    }
-    drawSeries(sWall, "#fb923c", "gw");
-    drawSeries(sStand, "#38bdf8", "gs");
-
-    /* 마지막 점 강조 */
-    [["stand", "#38bdf8"], ["wall", "#fb923c"]].forEach(function (pair) {
-      var ser = pair[0] === "stand" ? sStand : sWall;
-      if (!ser.length) return;
-      var last = ser[ser.length - 1];
-      svg.appendChild(el("circle", {
-        cx: xFor(last.ts), cy: yFor(last.v), r: 3, fill: pair[1],
-        stroke: "#071a17", "stroke-width": 1.5
-      }));
+      if (ser.length) {
+        var last = ser[ser.length - 1];
+        svg.appendChild(el("circle", {
+          cx: xFor(last.ts), cy: yFor(last.v), r: 3, fill: ln.color, stroke: "#fff", "stroke-width": 1.5
+        }));
+      }
     });
 
-    /* 터치 레이어 — 세로선 + 두 점 */
-    var layer = el("g", { id: "hoverLayer", opacity: "0" });
-    var vline = el("line", { y1: padT, y2: padT + ih, stroke: "rgba(232,248,242,.35)",
+    /* 터치 레이어 */
+    var layer = el("g", { opacity: "0" });
+    var vline = el("line", { y1: padT, y2: padT + ih, stroke: "rgba(13,46,82,.28)",
       "stroke-width": "1", "stroke-dasharray": "3 3" });
-    var dotS = el("circle", { r: 3.6, fill: "#38bdf8", stroke: "#071a17", "stroke-width": 1.5 });
-    var dotW = el("circle", { r: 3.6, fill: "#fb923c", stroke: "#071a17", "stroke-width": 1.5 });
-    layer.appendChild(vline); layer.appendChild(dotS); layer.appendChild(dotW);
+    layer.appendChild(vline);
+    var dots = {};
+    cfg.lines.forEach(function (ln) {
+      var c = el("circle", { r: 3.6, fill: ln.color, stroke: "#fff", "stroke-width": 1.5 });
+      dots[ln.room] = c;
+      layer.appendChild(c);
+    });
     svg.appendChild(layer);
 
-    var hit = el("rect", { x: padL, y: 0, width: iw, height: h, fill: "transparent",
-      style: "cursor:crosshair" });
-    svg.appendChild(hit);
+    svg.appendChild(el("rect", { x: padL, y: 0, width: iw, height: h, fill: "transparent", style: "cursor:crosshair" }));
 
-    state.hover = { vline: vline, dotS: dotS, dotW: dotW, layer: layer, xFor: xFor, yFor: yFor };
-    bindPointer(hit, padL);
+    state.charts[name] = {
+      cfg: cfg, geo: { w: w, h: h, padL: padL, ih: ih, padT: padT, xFor: xFor, yFor: yFor, win: win },
+      layer: layer, vline: vline, dots: dots, points: pts
+    };
+    bindChart(name, svg);
+    hideTip(name);
   }
 
-  function showTip(px) {
-    var hov = state.hover, geo = state.geo;
-    if (!hov || !geo) return;
-    var win = geo.win;
-    var pts = inWindow(state.points, win);
-    if (!pts.length) return;
-    var idx = nearestIndex(pts, px, hov.xFor);
+  function bindChart(name, svg) {
+    function at(ev) {
+      var c = state.charts[name];
+      if (!c) return 0;
+      var rect = svg.getBoundingClientRect();
+      var cx = (ev.clientX !== undefined ? ev.clientX : (ev.touches && ev.touches[0].clientX)) || 0;
+      return (cx - rect.left) * (c.geo.w / rect.width);
+    }
+    function show(ev) { showTip(name, at(ev)); }
+    svg.onpointerdown = show;
+    svg.onpointermove = function (ev) { if (ev.pointerType === "mouse" || ev.buttons) show(ev); };
+    svg.onpointerup = show;
+    svg.onpointerleave = function () { hideTip(name); };
+    svg.ontouchstart = function (ev) { if (ev.cancelable) ev.preventDefault(); show(ev); };
+    svg.ontouchmove = show;
+  }
+
+  function showTip(name, px) {
+    var c = state.charts[name];
+    if (!c || !c.points.length) return;
+    var svg = c.cfg.svg;
+    var idx = nearestIndex(c.points, px, c.geo.xFor);
     if (idx < 0) return;
-    var p = pts[idx];
-    var x = hov.xFor(p.ts);
-    var svg = $("svg");
-    var scaleX = svg.getBoundingClientRect().width / geo.w;
+    var p = c.points[idx];
+    var x = c.geo.xFor(p.ts);
+    var scaleX = svg.getBoundingClientRect().width / c.geo.w;
 
-    hov.vline.setAttribute("x1", x);
-    hov.vline.setAttribute("x2", x);
-    if (p.stand !== null) {
-      hov.dotS.setAttribute("cx", x);
-      hov.dotS.setAttribute("cy", hov.yFor(p.stand));
-      hov.dotS.style.display = "";
-    } else hov.dotS.style.display = "none";
-    if (p.wall !== null) {
-      hov.dotW.setAttribute("cx", x);
-      hov.dotW.setAttribute("cy", hov.yFor(p.wall));
-      hov.dotW.style.display = "";
-    } else hov.dotW.style.display = "none";
-    hov.layer.setAttribute("opacity", "1");
+    c.vline.setAttribute("x1", x);
+    c.vline.setAttribute("x2", x);
+    c.cfg.lines.forEach(function (ln) {
+      var dot = c.dots[ln.room];
+      var v = p[ln.room];
+      if (v === null || v === undefined) { dot.style.display = "none"; return; }
+      dot.style.display = "";
+      dot.setAttribute("cx", x);
+      dot.setAttribute("cy", c.geo.yFor(v));
+    });
+    c.layer.setAttribute("opacity", "1");
 
-    var tip = $("tip");
-    tip.innerHTML = tipHTML(p, null);
+    var tip = c.cfg.tip;
+    if (!tip) return;
+    tip.innerHTML = c.cfg.tipFn(p);
     tip.classList.add("on");
     var tw = tip.offsetWidth || 120;
     var left = x * scaleX - tw / 2;
-    left = Math.max(2, Math.min(left, (geo.w * scaleX) - tw - 2));
+    left = Math.max(2, Math.min(left, (c.geo.w * scaleX) - tw - 2));
     tip.style.left = left + "px";
     tip.style.top = "6px";
-    state.activeIdx = idx;
   }
 
-  function hideTip() {
-    if (state.hover) state.hover.layer.setAttribute("opacity", "0");
-    $("tip").classList.remove("on");
-    state.activeIdx = -1;
+  function hideTip(name) {
+    var c = state.charts[name];
+    if (c && c.layer) c.layer.setAttribute("opacity", "0");
+    var tip = $("tip" + (name === "hum" ? "Hum" : "Temp"));
+    if (tip) tip.classList.remove("on");
   }
 
-  function bindPointer(hit, padL) {
-    var svg = $("svg");
-    function at(ev) {
-      var rect = svg.getBoundingClientRect();
-      var cx = (ev.clientX !== undefined ? ev.clientX : (ev.touches && ev.touches[0].clientX)) || 0;
-      var px = (cx - rect.left) * (state.geo.w / rect.width);
-      return px;
-    }
-    svg.addEventListener("pointerdown", function (ev) { showTip(at(ev)); });
-    svg.addEventListener("pointermove", function (ev) {
-      if (ev.pointerType === "mouse" || ev.buttons || ev.pressure > 0) showTip(at(ev));
-    });
-    svg.addEventListener("pointerup", function (ev) { showTip(at(ev)); });
-    svg.addEventListener("pointerleave", function () { hideTip(); });
-    svg.addEventListener("touchstart", function (ev) { if (ev.cancelable) ev.preventDefault(); showTip(at(ev)); }, { passive: false });
-    svg.addEventListener("touchmove", function (ev) { showTip(at(ev)); }, { passive: true });
-  }
-
-  /* ---------------- 요약 · 표 ---------------- */
+  /* ---------------- 요약 · 표 (통계 화면) ---------------- */
   function renderSummary() {
     var pts = inWindow(state.points, state.win);
-    [["sumStand", "stand"], ["sumWall", "wall"]].forEach(function (pair) {
+    [["sumStand", "stand", 1], ["sumWall", "wall", 1], ["sumHum", "hum", 0]].forEach(function (pair) {
       var row = $(pair[0]);
+      if (!row) return;
       var st = stats(series(pts, pair[1]));
       var cells = row.querySelectorAll(".v");
-      var vals = st ? [fmt1(st.min), fmt1(st.max), fmt1(st.avg)] : ["--", "--", "--"];
-      for (var i = 0; i < cells.length; i++) {
-        cells[i].innerHTML = (st ? "<span>" + vals[i] + "</span>" : "--");
-      }
+      var f = function (v) { return pair[2] ? fmt1(v) : String(Math.round(v)); };
+      var vals = st ? [f(st.min), f(st.max), f(st.avg)] : ["--", "--", "--"];
+      for (var i = 0; i < cells.length; i++) cells[i].textContent = vals[i];
     });
     setText($("rowCnt"), pts.length ? pts.length + "건" : "");
   }
 
   function renderTable() {
     var body = $("tbody");
+    if (!body) return;
     var pts = inWindow(state.points, state.win);
-    var recent = pts.slice(-6).reverse();
+    var recent = pts.slice(-14).reverse();
     if (!recent.length) {
-      body.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--dim)">' +
+      body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--dim)">' +
         "이 기간에는 측정값이 없습니다.</td></tr>";
       return;
     }
     var showDate = state.period !== "today";
-    var html = recent.map(function (p) {
+    body.innerHTML = recent.map(function (p) {
       var q = kstParts(p.ts);
       var t = showDate
         ? pad2(q.m) + "." + pad2(q.d) + " " + pad2(q.hh) + ":" + pad2(q.mm)
         : pad2(q.hh) + ":" + pad2(q.mm);
       var s = p.stand === null ? '<span class="miss">--</span>' : fmt1(p.stand);
       var wv = p.wall === null ? '<span class="miss">--</span>' : fmt1(p.wall);
-      return "<tr><td>" + t + "</td><td>" + s + "</td><td>" + wv + "</td></tr>";
+      var hu = p.hum === null || p.hum === undefined ? '<span class="miss">--</span>' : String(Math.round(p.hum));
+      return "<tr><td>" + t + "</td><td>" + s + "</td><td>" + wv + "</td><td>" + hu + "</td></tr>";
     }).join("");
-    body.innerHTML = html;
   }
 
+  /* ---------------- 기간 칩 · 날짜 ---------------- */
   function renderChrome() {
-    var chips = $("chips").querySelectorAll(".chip");
+    var now = Date.now();
+    var today = dayKey(now);
+    var chips = doc.querySelectorAll("[data-period]");
     for (var i = 0; i < chips.length; i++) {
       chips[i].setAttribute("aria-selected", chips[i].getAttribute("data-period") === state.period ? "true" : "false");
     }
-    var now = Date.now();
-    setText($("dateLbl"), dayLabel(state.anchor, now));
-    $("nextDay").disabled = state.anchor >= dayKey(now);
-    $("prevDay").disabled = !state.firstDay || state.anchor <= state.firstDay;
+    var labels = doc.querySelectorAll("[data-datelbl]");
+    for (var j = 0; j < labels.length; j++) labels[j].textContent = dayLabel(state.anchor, now);
+    var navs = doc.querySelectorAll("[data-nav]");
+    for (var k = 0; k < navs.length; k++) {
+      var dir = Number(navs[k].getAttribute("data-nav"));
+      navs[k].disabled = dir > 0 ? state.anchor >= today : (!state.firstDay || state.anchor <= state.firstDay);
+    }
+    var sub = $("detailSub");
+    if (sub) {
+      var pts = inWindow(state.points, state.win || periodWindow(state.period, state.anchor, now));
+      sub.textContent = dayLabel(state.anchor, now) + " · " + pts.length + "건 측정";
+    }
   }
 
+  /* ---------------- 화면 전환 ---------------- */
+  function setView(view) {
+    state.view = view;
+    $("viewHome").hidden = view !== "home";
+    $("viewDetail").hidden = view !== "detail";
+    try { W.scrollTo(0, 0); } catch (e) {}
+    if (view === "detail") renderSummary(), renderTable(), renderChrome();
+  }
+
+  function routeFromHash() {
+    var h = String(W.location.hash || "");
+    setView(h.indexOf("#/stats") === 0 ? "detail" : "home");
+  }
+
+  function goDetail() {
+    if (W.location.hash === "#/stats") { setView("detail"); return; }
+    W.location.hash = "#/stats";
+  }
+  function goHome() {
+    if (W.location.hash) { W.history.back(); return; }
+    setView("home");
+  }
+
+  /* ---------------- 전체 그리기 ---------------- */
   function renderAll(isError) {
     state.win = periodWindow(state.period, state.anchor, Date.now());
     renderChrome();
     renderNow();
-    renderChart();
+    drawChart("temp");
+    drawChart("hum");
     renderSummary();
     renderTable();
     if (isError) setText($("subLine"), "불러오지 못했습니다 — 🔄 새로고침을 눌러 주세요.");
   }
 
   /* ---------------- 이벤트 ---------------- */
+  function reloadAll() {
+    state.daysLoaded = {};
+    hideTip("temp");
+    hideTip("hum");
+    return load(true);
+  }
+
   function bind() {
-    $("chips").addEventListener("click", function (ev) {
-      var b = ev.target.closest ? ev.target.closest(".chip") : null;
-      if (!b) return;
-      state.period = b.getAttribute("data-period");
-      state.daysLoaded = {};
-      hideTip();
-      load(true);
+    doc.addEventListener("click", function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+
+      var chip = t.closest("[data-period]");
+      if (chip) {
+        state.period = chip.getAttribute("data-period");
+        reloadAll();
+        return;
+      }
+      var nav = t.closest("[data-nav]");
+      if (nav) {
+        var dir = Number(nav.getAttribute("data-nav"));
+        var step = stepFor(state.period);
+        var today = dayKey(Date.now());
+        var next = shiftDay(state.anchor, dir * step);
+        if (dir > 0 && next > today) next = today;
+        if (next === state.anchor) return;
+        state.anchor = next;
+        reloadAll();
+        return;
+      }
+      var go = t.closest("[data-go]");
+      if (go) {
+        if (go.getAttribute("data-go") === "detail") goDetail(); else goHome();
+        return;
+      }
+      if (t.closest("#btnBack") || t.closest("#btnHome")) { goHome(); return; }
     });
-    $("prevDay").addEventListener("click", function () {
-      state.anchor = shiftDay(state.anchor, -stepFor(state.period));
-      state.daysLoaded = {};
-      hideTip();
-      load(true);
-    });
-    $("nextDay").addEventListener("click", function () {
-      var today = dayKey(Date.now());
-      var next = shiftDay(state.anchor, stepFor(state.period));
-      if (next > today) next = today;
-      if (next === state.anchor) return;
-      state.anchor = next;
-      state.daysLoaded = {};
-      hideTip();
-      load(true);
-    });
+
     $("btnRefresh").addEventListener("click", function () {
       var b = $("btnRefresh");
       b.classList.add("on");
       b.textContent = "⏳";
-      hideTip();
-      state.daysLoaded = {};
       loadFirstDay();
-      load(true).then(function () {
+      reloadAll().then(function () {
         b.classList.remove("on");
         b.textContent = "🔄 새로고침";
       });
     });
 
-    /* 설치 — 설치 창을 띄울 수 있으면 바로, 아니면 안내 시트 */
     $("btnInstall").addEventListener("click", function (ev) {
       ev.preventDefault();
       if (typeof W.__pwaCanPrompt === "function" && W.__pwaCanPrompt() && typeof W.__pwaInstall === "function") {
@@ -790,22 +843,24 @@
       $("installSheet").classList.remove("on");
     });
 
+    W.addEventListener("hashchange", routeFromHash);
     doc.addEventListener("visibilitychange", function () {
-      if (doc.visibilityState === "visible") pollLatest();
+      if (doc.visibilityState === "visible") { pollLatest(); drawChart("temp"); drawChart("hum"); }
     });
-    W.addEventListener("resize", function () { renderChart(); });
+    W.addEventListener("resize", function () { drawChart("temp"); drawChart("hum"); });
     W.addEventListener("orientationchange", function () {
-      setTimeout(function () { renderChart(); }, 250);
+      setTimeout(function () { drawChart("temp"); drawChart("hum"); }, 250);
     });
 
     W.setInterval(pollLatest, 60 * 1000);
     W.setInterval(function () {
-      if (doc.visibilityState === "visible") { state.daysLoaded = {}; load(true); }
+      if (doc.visibilityState === "visible") reloadAll();
     }, 5 * 60 * 1000);
   }
 
   function init() {
     bind();
+    routeFromHash();
     loadFirstDay();
     load(true);
   }

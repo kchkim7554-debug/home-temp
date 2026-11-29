@@ -152,7 +152,11 @@
     eq("가까운 점 2", A.nearestIndex(pts, 120, xFor), 1);
     eq("툴팁에 두 방", [A.tipHTML(pts[0]).indexOf("거실") >= 0, A.tipHTML(pts[0]).indexOf("정호 방") >= 0], [true, true]);
     ok("툴팁에 시각", A.tipHTML(pts[0]).indexOf("16:00") >= 0);
-    ok("툴팁에 습도", A.tipHTML(pts[0]).indexOf("52") >= 0);
+    ok("온도 툴팁에 두 방", A.tipHTML(pts[0]).indexOf("정호 방") >= 0);
+    ok("습도 툴팁에 습도값", A.tipHumHTML(pts[0]).indexOf("52%") >= 0);
+    ok("습도 툴팁에 거실 습도", A.tipHumHTML(pts[0]).indexOf("거실 습도") >= 0);
+    ok("습도 없으면 --", A.tipHumHTML({ ts: NOW, hum: null }).indexOf("--") >= 0);
+    eq("습도 시계열", A.series([{ ts: 1, hum: 50 }, { ts: 2 }, { ts: 3, hum: 55.5 }], "hum").map(function (p) { return p.v; }), [50, 55.5]);
     var pathD = A.linePath([{ ts: 1000, v: 20 }, { ts: 2000, v: 21 }], function (t) { return t / 1000; }, function (v) { return 100 - v; });
     eq("경로 문자열", pathD, "M1.0 80.0L2.0 79.0");
     eq("빈 경로", A.linePath([], function () { return 0; }, function () { return 0; }), "");
