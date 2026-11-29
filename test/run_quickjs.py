@@ -94,7 +94,7 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261129c", 'HT_APP_VERSION = "20261129c"' in html)
+    check("HT_APP_VERSION = 20261130a", 'HT_APP_VERSION = "20261130a"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -115,9 +115,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261129c", ver.get("version") == "20261129c", ver.get("version"))
+    check("version.json = 20261130a", ver.get("version") == "20261130a", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261129c"' in read("sw.js") and 'FALLBACK_VERSION = "20261129c"' in read("pwa.js"))
+          'const VERSION = "20261130a"' in read("sw.js") and 'FALLBACK_VERSION = "20261130a"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
@@ -131,6 +131,10 @@ def check_shell():
     check("app — latest 읽기", 'getJSON("latest")' in app)
     check("app — 툴팁 두 방 온도", "tipHTML" in app and "정호 방" in app)
     check("app — 습도 툴팁", "tipHumHTML" in app and "거실 습도" in app)
+    check("app — 선 끊김 기준이 수집 지연을 잇도록 넓어짐(45분 기준 아님)",
+          "45 * 60 * 1000" not in app and "function gapLimitFor" in app,
+          "그리기가 gapLimitFor(기간) 기준을 쓰는지 확인")
+    check("app — 그리기가 기간별 끊김 기준을 쓴다", "segments(ser, gapLimitFor(state.period))" in app)
     check("app — 개인 이름 하드코딩 없음", "카일" not in app and "김기춘" not in app)
     check("index.html — 개인 이름 없음", "카일" not in html and "김기춘" not in html)
 

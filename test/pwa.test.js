@@ -29,7 +29,7 @@
     eq("다른 버전", P.isDifferent("20261129b", "20261129a"), true);
     eq("같은 버전", P.isDifferent("20261129a", "20261129a"), false);
     eq("한쪽이 비면 다르지 않음", P.isDifferent("", "20261129a"), false);
-    eq("기본 버전", P.FALLBACK_VERSION, "20261129c");
+    eq("기본 버전", P.FALLBACK_VERSION, "20261130a");
   }
 
   console.log("\n[P2] 설치 환경 판별");

@@ -1,5 +1,5 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-11-29 · v2026.11.29c)
+   app.js — 우리집 실내온도 (2026-11-30 · v2026.11.30a)
    ---------------------------------------------------------------------
    Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도를 읽어
      ① 첫 화면 — 현재 온도 2개 · 기간 선택 · 온도 그래프 · 습도 그래프
@@ -16,7 +16,7 @@
   var KST_OFFSET = 9 * 60 * 60 * 1000;
   var HOUR = 3600 * 1000;
   var DAY = 24 * HOUR;
-  var GAP_MS = 45 * 60 * 1000;       /* 이보다 벌어지면 선을 끊는다 */
+  var GAP_MS = 6 * HOUR;             /* 오늘·24시간 — 이보다 벌어지면 선을 끊는다 */
   var STALE_MS = 25 * 60 * 1000;     /* 25분 넘으면 '지연' */
 
   /* ----------------------------------------------------------------
@@ -151,6 +151,13 @@
       out.push({ ts: p.ts, v: Number(v) });
     });
     return out;
+  }
+
+  /* 선을 끊는 기준 — 수집은 10분 간격이지만 GitHub cron 이 밤에는 50여 분씩 밀리고
+     때로는 몇 시간씩 비기도 한다. 그런 지연은 한 선으로 이어 주고, 창의 상당 부분이
+     통째로 빈 경우에만 끊는다. (오늘·24시간 6시간, 7일 12시간) */
+  function gapLimitFor(period) {
+    return period === "7d" ? 12 * HOUR : GAP_MS;
   }
 
   function segments(ser, gapMs) {
@@ -322,6 +329,7 @@
     kstParts: kstParts, dayKey: dayKey, dayStart: dayStart, shiftDay: shiftDay,
     daysBetween: daysBetween, keyToTs: keyToTs, parseDay: parseDay, mergeDays: mergeDays,
     periodWindow: periodWindow, inWindow: inWindow, series: series, segments: segments,
+    gapLimitFor: gapLimitFor,
     scaleFor: scaleFor, ticks: ticks, stats: stats, fmt1: fmt1, nearestIndex: nearestIndex,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
     tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks,
@@ -588,7 +596,7 @@
 
     cfg.lines.forEach(function (ln) {
       var ser = seriesMap[ln.room];
-      segments(ser, GAP_MS).forEach(function (seg) {
+      segments(ser, gapLimitFor(state.period)).forEach(function (seg) {
         var segSpan = seg.length > 1 ? xFor(seg[seg.length - 1].ts) - xFor(seg[0].ts) : 0;
         if (seg.length > 1 && segSpan >= 24) {
           var area = linePath(seg, xFor, yFor);

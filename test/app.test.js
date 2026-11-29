@@ -104,12 +104,30 @@
     eq("정호 방 시계열 2점", A.series(pts, "wall").length, 2);
     eq("시계열 값", s.map(function (p) { return p.v; }), [21, 21.5, 22]);
 
-    var segs = A.segments(s, A.GAP_MS);
-    eq("09:10→12:00 은 끊긴다", segs.length, 2);
-    eq("첫 토막 두 점", segs[0].length, 2);
-    var segs2 = A.segments(s, 3 * 60 * 60 * 1000);
-    eq("3시간 기준이면 한 선", segs2.length, 1);
+    var segs = A.segments(s);
+    eq("09:10→12:00(2시간 50분)도 한 선 — 지연은 잇는다", segs.length, 1);
+    ok("기본 기준은 2시간 50분보다 크다", A.GAP_MS > 170 * 60 * 1000, A.GAP_MS);
+    var segsShort = A.segments(s, 2 * 60 * 60 * 1000);
+    eq("기준을 2시간으로 줄이면 끊긴다", segsShort.length, 2);
+    eq("첫 토막 두 점", segsShort[0].length, 2);
     eq("빈 시계열", A.segments([]), []);
+  }
+
+  console.log("\n[5-1] 수집 지연 구간 잇기(밥새 46~55분 간격)");
+  {
+    var t0 = A.keyToTs(TODAY, "0029");
+    var night = [0, 56, 111, 167].map(function (m, i) { return { ts: t0 + m * 60000, v: 22 + i * 0.3 }; });
+    eq("46~55분 간격 4점은 한 선(24시간)", A.segments(night, A.gapLimitFor("24h")).length, 1);
+    eq("46~55분 간격 4점은 한 선(오늘)", A.segments(night, A.gapLimitFor("today")).length, 1);
+    eq("오늘 기준 6시간", A.gapLimitFor("today"), 6 * A.HOUR);
+    eq("24시간 기준 6시간", A.gapLimitFor("24h"), 6 * A.HOUR);
+    eq("7일 기준 12시간", A.gapLimitFor("7d"), 12 * A.HOUR);
+    var longGap = [{ ts: 0, v: 22 }, { ts: 4.7 * A.HOUR, v: 23 }];
+    eq("4시간 40분 지연도 24시간 화면은 잇는다", A.segments(longGap, A.gapLimitFor("24h")).length, 1);
+    var dayOut = [{ ts: 0, v: 22 }, { ts: 26 * A.HOUR, v: 23 }];
+    eq("하루 넘게 비면 7일 화면은 끊는다", A.segments(dayOut, A.gapLimitFor("7d")).length, 2);
+    eq("7시간 비면 24시간 화면도 끊는다",
+       A.segments([{ ts: 0, v: 22 }, { ts: 7 * A.HOUR, v: 22 }], A.gapLimitFor("24h")).length, 2);
   }
 
   console.log("\n[6] 축 범위·눈금");
