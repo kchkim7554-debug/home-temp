@@ -162,6 +162,18 @@ td .miss{color:var(--dim)}
   .temp{font-size:27px}
   .meas{margin:5px 0 7px}
 }
+/* 짧은 화면(360×740 등) — 한 화면에 들어오도록 압축 */
+@media (max-height:780px){
+  .app{padding:7px 12px 2px}
+  .top{margin-bottom:7px}
+  .chart{height:136px}
+  .temp{font-size:26px}
+  .card{padding:8px 10px}
+  .meas{margin:4px 0 6px}
+  .sumcard{padding:7px 10px 7px;margin-bottom:7px}
+  .chartcard{margin-bottom:7px}
+  tbody tr:nth-child(n+5){display:none}
+}
 </style>
 </head>
 <body>
