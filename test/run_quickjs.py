@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""우리집 실내온도 — 전체 검사 (Node 없이 QuickJS)
+
+실행: python3 test/run_quickjs.py      (저장소 루트에서)
+  · test/*.test.js  — app.js · pwa.js 의 순수 함수 검사 (네트워크·DB 접속 없음)
+  · index.html / manifest.json / version.json / sw.js / 워크플로 정적 검사
+  · scripts/collect.py --selftest — 수집 스크립트 로직 검사
+
+DB에는 아무것도 쓰지 않는다.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+try:
+    import quickjs
+except ImportError:
+    sys.exit("quickjs 모듈이 필요합니다: pip install quickjs")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+PY_PASS = 0
+PY_FAIL = 0
+OUT = []
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        return f.read()
+
+
+def check(name, cond, extra=""):
+    global PY_PASS, PY_FAIL
+    if cond:
+        PY_PASS += 1
+        OUT.append("  ✓ " + name)
+    else:
+        PY_FAIL += 1
+        OUT.append("  ✗ " + name + ("  → " + str(extra) if extra else ""))
+
+
+def run_js_tests():
+    ctx = quickjs.Context()
+    ctx.eval("""
+    globalThis.__LOG = [];
+    globalThis.console = {
+      log: function () {
+        var a = [];
+        for (var i = 0; i < arguments.length; i++) a.push(String(arguments[i]));
+        globalThis.__LOG.push(a.join(" "));
+      },
+      warn: function () {}, error: function () {}
+    };
+    globalThis.__HOME_TEMP_TEST_FAIL = 0;
+    """)
+    ctx.eval(read("app.js"))     # DOM 없음 → 순수 함수만 노출
+    ctx.eval(read("pwa.js"))
+    for name in ("app.test.js", "pwa.test.js"):
+        ctx.eval(read(os.path.join("test", name)))
+        print(ctx.eval("globalThis.__LOG.join('\\n')"))
+        ctx.eval("globalThis.__LOG = [];")
+    return ctx.eval("globalThis.__HOME_TEMP_TEST_FAIL"), ctx
+
+
+def check_shell():
+    html = read("index.html")
+    check("제목 🏠 우리집 실내온도", "우리집 실내온도" in html and "🏠" in html)
+    check("실시간 배지", 'id="liveBadge"' in html and "실시간" in html)
+    check("📲 설치 버튼", 'id="btnInstall"' in html and "📲 설치" in html)
+    check("🔄 새로고침 버튼", 'id="btnRefresh"' in html and "새로고침" in html)
+    check("현재 온도 카드 2개", 'id="standTemp"' in html and 'id="wallTemp"' in html)
+    check("거실 · 스탠드 표시", "거실" in html and "스탠드" in html)
+    check("정호 방 · 벽걸이 표시", "정호 방" in html and "벽걸이" in html)
+    check("거실 습도 자리", 'id="standHum"' in html and "습도" in html)
+    check("마지막 측정 시각", 'id="lastMeas"' in html)
+    check("기간 칩 오늘·24시간·7일", all(('data-period="%s"' % p) in html for p in ("today", "24h", "7d")))
+    check("날짜 탐색 ‹ ›", 'id="prevDay"' in html and 'id="nextDay"' in html and "‹" in html and "›" in html)
+    check("자체 SVG 그래프", '<svg id="svg"' in html)
+    check("툴팁 요소", 'id="tip"' in html)
+    check("요약(최저·최고·평균)", "최저" in html and "최고" in html and "평균" in html)
+    check("최근 측정 표", 'id="tbody"' in html and "최근 측정" in html)
+    check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
+    check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
+    check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
+    check("HT_APP_VERSION = 20261129a", 'HT_APP_VERSION = "20261129a"' in html)
+    check("theme-color", 'name="theme-color"' in html)
+    check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
+    check("외부 스크립트 없음(CDN 미사용)", not re.search(r'<script[^>]+src="https?://', html))
+
+    man = json.loads(read("manifest.json"))
+    check("manifest 이름", man.get("name") == "우리집 실내온도", man.get("name"))
+    check("manifest scope/start_url 이 /home-temp/",
+          man.get("scope") == "/home-temp/" and man.get("start_url") == "/home-temp/")
+    check("manifest standalone", man.get("display") == "standalone")
+    check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
+
+    ver = json.loads(read("version.json"))
+    check("version.json = 20261129a", ver.get("version") == "20261129a", ver.get("version"))
+    check("버전 세 곳 일치(html·sw·version.json)",
+          'const VERSION = "20261129a"' in read("sw.js") and 'FALLBACK_VERSION = "20261129a"' in read("pwa.js"))
+
+    sw = read("sw.js")
+    check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
+    check("sw — SKIP_WAITING 만 넘겨받기", 'self.skipWaiting()' in sw and '"SKIP_WAITING"' in sw)
+    check("sw — 설치 때 자동 교체하지 않음", 'self.addEventListener("install"' in sw and sw.count("skipWaiting()") == 1)
+    check("sw — clients.claim", "self.clients.claim()" in sw)
+
+    app = read("app.js")
+    check("app — Firebase /board/home_temp 사용", "/board/home_temp" in app)
+    check("app — logs/{날짜} 읽기", '"logs/" + day' in app)
+    check("app — latest 읽기", 'getJSON("latest")' in app)
+    check("app — 툴팁 두 방 온도", "tipHTML" in app and "정호 방" in app)
+    check("app — 개인 이름 하드코딩 없음", "카일" not in app and "김기춘" not in app)
+    check("index.html — 개인 이름 없음", "카일" not in html and "김기춘" not in html)
+
+    wf = read(".github/workflows/collect.yml")
+    check("워크플로 cron */10", "cron: '*/10 * * * *'" in wf)
+    check("워크플로 수동 실행", "workflow_dispatch" in wf)
+    check("워크플로 THINQ_PAT secret", "secrets.THINQ_PAT" in wf)
+    check("워크플로 collect.py 실행", "scripts/collect.py" in wf)
+    check("워크플로 selftest", "--selftest" in wf)
+    check("워크플로에 PAT 평문 없음", "thinqpat_" not in wf)
+    check("저장소 어디에도 PAT 평문 없음",
+          not any("thinqpat_" in read(p) for p in ("app.js", "index.html", "pwa.js", "sw.js",
+                                                   "scripts/collect.py", "README.md")))
+
+    r = subprocess.run([sys.executable, "scripts/collect.py", "--selftest"],
+                       cwd=ROOT, capture_output=True, text=True)
+    lines = [ln for ln in r.stdout.splitlines() if ln.strip().startswith(("✓", "✗"))]
+    check("collect.py 자체 검사 %d항목 통과" % len(lines), r.returncode == 0 and len(lines) >= 14,
+          r.stdout[-300:] + r.stderr[-200:])
+
+
+def main():
+    js_fail, ctx = run_js_tests()
+    check_shell()
+    print("\n".join(OUT))
+    print()
+    total_pass = PY_PASS
+    print("── 요약 ────────────────────────────")
+    print("  JS 테스트 실패: %d" % js_fail)
+    print("  정적 검사: %d 통과 / %d 실패" % (total_pass, PY_FAIL))
+    bad = js_fail + PY_FAIL
+    if bad:
+        print("\n✗ 실패 %d건" % bad)
+        return 1
+    print("\n✓ 전부 통과")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

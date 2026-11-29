@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>우리집 실내온도</title>
+<meta name="theme-color" content="#071a17">
+<meta name="description" content="집 에어컨 2대의 실내온도를 10분마다 자동으로 기록하고 그래프로 보여 줍니다.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<style>
+:root{
+  --bg:#071a17; --bg2:#0b2420;
+  --card:#0f2b26; --card2:#123430;
+  --line:rgba(94,234,212,.16);
+  --txt:#e8f8f2; --muted:#8fb3a8; --dim:#5f8178;
+  --mint:#34d399; --mint2:#5eead4;
+  --stand:#38bdf8; --wall:#fb923c;
+  --radius:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  background:radial-gradient(1200px 500px at 50% -10%,#0f3a33 0%,var(--bg) 55%,#051310 100%);
+  min-height:100vh;color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR",sans-serif;
+  -webkit-font-smoothing:antialiased;
+  padding:env(safe-area-inset-top) 0 calc(10px + env(safe-area-inset-bottom));
+}
+.app{max-width:430px;margin:0 auto;padding:10px 12px 4px}
+body.pwa-bar .app{padding-bottom:70px}
+
+/* ── 상단 ─────────────────────────────── */
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.brand{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}
+.brand .ico{font-size:20px;line-height:1}
+.brand h1{font-size:16px;line-height:1.15;margin:0;letter-spacing:-.2px;font-weight:800}
+.brand .sub{font-size:10.5px;color:var(--dim);margin-top:2px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;
+  padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:rgba(52,211,153,.08);
+  color:var(--mint2);white-space:nowrap}
+.badge i{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 0 rgba(52,211,153,.6);
+  animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.55)}70%{box-shadow:0 0 0 6px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+.badge.stale{color:#fbbf24;background:rgba(251,191,36,.08);border-color:rgba(251,191,36,.25)}
+.badge.stale i{background:#fbbf24;animation:none}
+.badge.none{color:var(--muted);background:rgba(143,179,168,.08);border-color:var(--line)}
+.badge.none i{background:var(--dim);animation:none}
+.acts{display:flex;gap:6px;margin-left:auto}
+.btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--txt);
+  font-family:inherit;font-size:11.5px;font-weight:700;padding:7px 10px;border-radius:10px;
+  display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:transparent;color:var(--muted)}
+.btn.on{color:var(--mint2);border-color:rgba(94,234,212,.4)}
+
+/* ── 현재 온도 카드 ─────────────────────── */
+.now{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);
+  border-radius:var(--radius);padding:10px 11px}
+.room{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;color:var(--txt)}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.dot.s{background:var(--stand);box-shadow:0 0 8px rgba(56,189,248,.55)}
+.dot.w{background:var(--wall);box-shadow:0 0 8px rgba(251,146,60,.55)}
+.room .type{font-size:9.5px;font-weight:600;color:var(--dim)}
+.temp{font-size:31px;font-weight:800;letter-spacing:-1.2px;line-height:1.05;margin-top:5px;
+  font-variant-numeric:tabular-nums}
+.temp small{font-size:15px;font-weight:700;color:var(--muted);margin-left:1px}
+.temp.na{color:var(--dim)}
+.hum{font-size:10.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.meas{display:flex;align-items:center;justify-content:center;gap:5px;font-size:10.5px;
+  color:var(--dim);margin:7px 0 9px}
+.meas b{color:var(--muted);font-weight:700}
+
+/* ── 기간 · 날짜 ───────────────────────── */
+.bar{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.chips{display:flex;gap:4px;background:rgba(255,255,255,.03);border:1px solid var(--line);
+  padding:3px;border-radius:11px}
+.chip{appearance:none;border:0;background:transparent;color:var(--muted);font-family:inherit;
+  font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:pointer}
+.chip[aria-selected="true"]{background:rgba(52,211,153,.16);color:var(--mint2)}
+.date{display:flex;align-items:center;gap:2px;margin-left:auto}
+.date button{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--muted);
+  width:26px;height:26px;border-radius:8px;font-size:13px;line-height:1;cursor:pointer;padding:0}
+.date button:disabled{opacity:.35;cursor:default}
+.date .lbl{font-size:11px;font-weight:700;color:var(--txt);min-width:74px;text-align:center;
+  font-variant-numeric:tabular-nums}
+
+/* ── 그래프 ────────────────────────────── */
+.chartcard{padding:9px 8px 6px;margin-bottom:8px}
+.legend{display:flex;align-items:center;gap:9px;font-size:10.5px;color:var(--muted);padding:0 4px 4px}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend i{width:12px;height:2.5px;border-radius:2px;display:inline-block}
+.legend .rng{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+.chart{position:relative;width:100%;height:168px}
+.chart svg{display:block;width:100%;height:100%;overflow:visible;touch-action:pan-y}
+.chart .axis{fill:var(--dim);font-size:8.5px;font-variant-numeric:tabular-nums}
+.chart .grid{stroke:rgba(143,179,168,.10);stroke-width:1}
+.tip{position:absolute;pointer-events:none;background:rgba(6,25,21,.96);border:1px solid rgba(94,234,212,.28);
+  border-radius:9px;padding:6px 8px;font-size:10.5px;line-height:1.45;color:var(--txt);
+  box-shadow:0 8px 20px rgba(0,0,0,.5);opacity:0;transition:opacity .12s;white-space:nowrap;z-index:3}
+.tip.on{opacity:1}
+.tip .t{color:var(--muted);font-size:9.5px;margin-bottom:2px;font-variant-numeric:tabular-nums}
+.tip b{font-variant-numeric:tabular-nums}
+.emptychart{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:11px;color:var(--dim);text-align:center;line-height:1.6}
+
+/* ── 요약 ──────────────────────────────── */
+.sumcard{padding:8px 11px 9px;margin-bottom:8px}
+.sumhead{font-size:10.5px;color:var(--dim);margin-bottom:5px;font-weight:700}
+.sumrow{display:grid;grid-template-columns:52px 1fr 1fr 1fr;align-items:center;gap:4px;
+  font-size:11px;padding:2.5px 0;font-variant-numeric:tabular-nums}
+.sumrow .k{display:flex;align-items:center;gap:4px;color:var(--muted);font-weight:700;font-size:10.5px}
+.sumrow .v{text-align:right;color:var(--txt)}
+.sumrow .v span{color:var(--dim);font-size:9px;margin-right:1px}
+.sumhead2{display:grid;grid-template-columns:52px 1fr 1fr 1fr;gap:4px;font-size:9px;color:var(--dim);
+  text-align:right;margin-bottom:2px}
+.sumhead2 .k{text-align:left}
+
+/* ── 최근 측정 표 ───────────────────────── */
+.tablecard{padding:8px 4px 4px}
+.thead{display:flex;align-items:center;justify-content:space-between;padding:0 7px 5px}
+.thead h2{font-size:11px;margin:0;font-weight:800;color:var(--muted)}
+.thead .cnt{font-size:9.5px;color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:9.5px;color:var(--dim);font-weight:700;text-align:right;padding:3px 8px;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}
+td{font-size:11px;padding:4.5px 8px;text-align:right;border-bottom:1px solid rgba(143,179,168,.07)}
+td:first-child{text-align:left;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+td .miss{color:var(--dim)}
+.s-foot{text-align:center;font-size:9px;color:#3f5b54;padding:6px 0 2px}
+
+/* ── 설치 안내 시트 ─────────────────────── */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:40;align-items:flex-end}
+.sheet.on{display:flex}
+.sheet .box{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0;
+  padding:16px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:430px;margin:0 auto}
+.sheet h3{margin:0 0 8px;font-size:14px}
+.sheet p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.6}
+.sheet button{width:100%;padding:11px;border-radius:11px;border:0;background:var(--mint);color:#05231c;
+  font-family:inherit;font-weight:800;font-size:13px;cursor:pointer}
+
+/* ── pwa 배너 ───────────────────────────── */
+.pwap{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+  max-width:410px;margin:0 auto;display:flex;align-items:center;gap:9px;z-index:50;
+  background:linear-gradient(90deg,#0e332c,#12413a);border:1px solid rgba(94,234,212,.3);
+  border-radius:13px;padding:9px 10px;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+.pwap.upd{border-color:rgba(52,211,153,.55)}
+.pwap .pwap-txt{display:flex;flex-direction:column;line-height:1.3;min-width:0;flex:1}
+.pwap .pwap-txt b{font-size:11.5px}
+.pwap .pwap-txt span{font-size:9.5px;color:var(--muted)}
+.pwap-btn{appearance:none;border:0;background:var(--mint);color:#05231c;font-family:inherit;
+  font-weight:800;font-size:11px;padding:8px 10px;border-radius:9px;white-space:nowrap;cursor:pointer}
+.pwap-x{appearance:none;border:0;background:transparent;color:var(--dim);font-size:13px;
+  padding:2px 2px;cursor:pointer}
+.pwaset{display:none}
+@media (max-height:760px){
+  .chart{height:146px}
+  .temp{font-size:27px}
+  .meas{margin:5px 0 7px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="top">
+    <div class="brand">
+      <span class="ico">🏠</span>
+      <div>
+        <h1>우리집 실내온도</h1>
+        <div class="sub" id="subLine">10분마다 자동 측정 · LG ThinQ</div>
+      </div>
+    </div>
+    <span class="badge" id="liveBadge"><i></i><span id="liveTxt">실시간</span></span>
+    <div class="acts">
+      <button class="btn" id="btnInstall">📲 설치</button>
+      <button class="btn ghost" id="btnRefresh">🔄 새로고침</button>
+    </div>
+  </div>
+
+  <div class="now">
+    <div class="card">
+      <div class="room"><i class="dot s"></i>거실 <span class="type">스탠드</span></div>
+      <div class="temp" id="standTemp">--<small>°</small></div>
+      <div class="hum" id="standHum">습도 --%</div>
+    </div>
+    <div class="card">
+      <div class="room"><i class="dot w"></i>정호 방 <span class="type">벽걸이</span></div>
+      <div class="temp" id="wallTemp">--<small>°</small></div>
+      <div class="hum" id="wallHum">&nbsp;</div>
+    </div>
+  </div>
+
+  <div class="meas">마지막 측정 <b id="lastMeas">--</b><span id="lastAgo"></span></div>
+
+  <div class="bar">
+    <div class="chips" role="tablist" id="chips">
+      <button class="chip" role="tab" data-period="today" aria-selected="true">오늘</button>
+      <button class="chip" role="tab" data-period="24h" aria-selected="false">24시간</button>
+      <button class="chip" role="tab" data-period="7d" aria-selected="false">7일</button>
+    </div>
+    <div class="date">
+      <button id="prevDay" aria-label="이전">‹</button>
+      <span class="lbl" id="dateLbl">--</span>
+      <button id="nextDay" aria-label="다음">›</button>
+    </div>
+  </div>
+
+  <div class="card chartcard">
+    <div class="legend">
+      <span><i style="background:var(--stand)"></i>거실</span>
+      <span><i style="background:var(--wall)"></i>정호 방</span>
+      <span class="rng" id="rangeLbl"></span>
+    </div>
+    <div class="chart" id="chart">
+      <svg id="svg" viewBox="0 0 360 168" preserveAspectRatio="none" aria-label="실내온도 꺾은선 그래프"></svg>
+      <div class="tip" id="tip"></div>
+      <div class="emptychart" id="emptyChart" hidden>이 기간에는 아직 측정값이 없습니다.</div>
+    </div>
+  </div>
+
+  <div class="card sumcard">
+    <div class="sumhead">📊 선택 기간 최저 · 최고 · 평균 (°C)</div>
+    <div class="sumhead2"><span class="k"></span><span>최저</span><span>최고</span><span>평균</span></div>
+    <div class="sumrow" id="sumStand"><span class="k"><i class="dot s"></i>거실</span><span class="v">-</span><span class="v">-</span><span class="v">-</span></div>
+    <div class="sumrow" id="sumWall"><span class="k"><i class="dot w"></i>정호 방</span><span class="v">-</span><span class="v">-</span><span class="v">-</span></div>
+  </div>
+
+  <div class="card tablecard">
+    <div class="thead"><h2>최근 측정</h2><span class="cnt" id="rowCnt"></span></div>
+    <table>
+      <thead><tr><th>시각</th><th>거실 °C</th><th>정호 방 °C</th></tr></thead>
+      <tbody id="tbody"><tr><td colspan="3" style="text-align:center;color:var(--dim)">불러오는 중…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="s-foot">10분마다 자동 수집 · LG ThinQ Connect</div>
+</div>
+
+<div class="sheet" id="installSheet">
+  <div class="box">
+    <h3>📲 앱으로 설치</h3>
+    <p id="installGuide">홈 화면에 두고 주소창 없이 전체화면으로 씁니다.</p>
+    <button id="installClose">확인</button>
+  </div>
+</div>
+
+<script>window.HT_APP_VERSION = "20261129a";</script>
+<script src="app.js"></script>
+<script src="pwa.js"></script>
+</body>
+</html>

@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+/* 우리집 실내온도 — app.js 순수 함수 검사 (QuickJS · Node 겸용)
+   실행: python3 test/run_quickjs.py   또는   node test/app.test.js */
+"use strict";
+(function () {
+  var A = globalThis.__homeTempTest;
+  if (!A && typeof require === "function") {
+    var path = require("path");
+    require(path.join(__dirname, "..", "app.js"));
+    A = globalThis.__homeTempTest;
+  }
+  if (!A) { console.log("  ✗ __homeTempTest 없음"); globalThis.__HOME_TEMP_TEST_FAIL = 1; return; }
+
+  var pass = 0, fail = 0;
+  function ok(name, cond, extra) {
+    if (cond) { pass++; console.log("  ✓ " + name); }
+    else { fail++; console.log("  ✗ " + name + (extra !== undefined ? "  → " + extra : "")); }
+  }
+  function eq(name, a, b) { ok(name, JSON.stringify(a) === JSON.stringify(b), "기대 " + JSON.stringify(b) + " / 실제 " + JSON.stringify(a)); }
+
+  var NOW = Date.UTC(2026, 10, 29, 7, 0, 0);        /* 2026-11-29 16:00 KST */
+  var TODAY = "2026-11-29";
+
+  console.log("\n[1] KST 날짜·시각");
+  {
+    eq("dayKey 16:00 KST", A.dayKey(NOW), TODAY);
+    eq("dayKey 자정 직전(UTC 14:59)", A.dayKey(Date.UTC(2026, 10, 29, 14, 59)), TODAY);
+    eq("dayKey 자정 직후(UTC 15:00) → 다음 날", A.dayKey(Date.UTC(2026, 10, 29, 15, 0)), "2026-11-30");
+    var p = A.kstParts(NOW);
+    eq("kstParts", [p.y, p.m, p.d, p.hh, p.mm], [2026, 11, 29, 16, 0]);
+    eq("dayStart 는 그 날 00:00 KST", A.dayKey(A.dayStart(TODAY)), TODAY);
+    eq("dayStart 시각", A.kstParts(A.dayStart(TODAY)).hh, 0);
+  }
+
+  console.log("\n[2] 날짜 이동·범위");
+  {
+    eq("shiftDay +1", A.shiftDay(TODAY, 1), "2026-11-30");
+    eq("shiftDay -1", A.shiftDay(TODAY, -1), "2026-11-28");
+    eq("shiftDay 월 경계", A.shiftDay("2026-11-30", 1), "2026-12-01");
+    eq("shiftDay 연 경계", A.shiftDay("2026-12-31", 1), "2027-01-01");
+    eq("daysBetween 3일", A.daysBetween("2026-11-27", TODAY), ["2026-11-27", "2026-11-28", "2026-11-29"]);
+    eq("daysBetween 같은 날", A.daysBetween(TODAY, TODAY), [TODAY]);
+    eq("keyToTs 15:40", A.kstParts(A.keyToTs(TODAY, "1540")).hh * 60 + A.kstParts(A.keyToTs(TODAY, "1540")).mm, 940);
+    ok("keyToTs 잘못된 키는 NaN", isNaN(A.keyToTs(TODAY, "xx")));
+  }
+
+  console.log("\n[3] 수집 기록 파싱");
+  {
+    var day = {
+      "0900": { ts: A.keyToTs(TODAY, "0900"), kst: "2026-11-29 09:00", stand: { temp: 21.5, humidity: 50 }, wall: { temp: 23 } },
+      "1540": { ts: A.keyToTs(TODAY, "1540"), kst: "2026-11-29 15:40", stand: { temp: 22, humidity: 52 }, wall: { temp: 23.5 } },
+      "0920": { kst: "2026-11-29 09:20", stand: { temp: 21.8 }, wall: {} }
+    };
+    var pts = A.parseDay(TODAY, day);
+    eq("점 3개", pts.length, 3);
+    eq("시간 오름차순", [pts[0].kst.slice(11), pts[1].kst.slice(11), pts[2].kst.slice(11)],
+       ["09:00", "09:20", "15:40"]);
+    eq("ts 없어도 날짜+키로 복원", pts[1].ts, A.keyToTs(TODAY, "0920"));
+    eq("거실 온도", pts[0].stand, 21.5);
+    eq("거실 습도", pts[0].hum, 50);
+    eq("정호 방 온도", pts[0].wall, 23);
+    eq("없는 값은 null", pts[1].wall, null);
+    eq("빈 날", A.parseDay(TODAY, null), []);
+    eq("이상한 값", A.parseDay(TODAY, { "zz": 1, "0900": "nope" }), []);
+    var merged = A.mergeDays([pts, [{ ts: pts[1].ts, stand: 21.8, wall: 24 }]]);
+    eq("중복 시각은 하나로", merged.length, 3);
+    eq("중복 시각 값은 빈 쪽을 채움", merged[1].wall, 24);
+    eq("이미 있는 값은 덮지 않음", merged[0].wall, 23);
+    eq("빈 배열 합치기", A.mergeDays([[], undefined, []]), []);
+  }
+
+  console.log("\n[4] 기간 창");
+  {
+    var today = A.periodWindow("today", TODAY, NOW);
+    eq("오늘 시작 = 자정", today.start, A.dayStart(TODAY));
+    eq("오늘 끝 = 지금", today.end, NOW);
+    ok("오늘은 today 표시", today.today === true);
+
+    var t24 = A.periodWindow("24h", TODAY, NOW);
+    eq("24시간 폭", t24.end - t24.start, A.DAY);
+    eq("24시간 끝 = 지금", t24.end, NOW);
+
+    var w7 = A.periodWindow("7d", TODAY, NOW);
+    eq("7일 시작 = 6일 전 자정", w7.start, A.dayStart("2026-11-23"));
+    ok("7일 폭은 6~7일(오늘 16시까지)", (w7.end - w7.start) / A.DAY > 6 && (w7.end - w7.start) / A.DAY <= 7);
+
+    var past = A.periodWindow("today", "2026-11-25", NOW);
+    eq("과거 날짜 끝 = 그 날 24:00", past.end, A.dayStart("2026-11-26"));
+    ok("과거 날짜는 today 아님", past.today === false);
+
+    var pts = [{ ts: A.dayStart(TODAY) - 1 }, { ts: A.dayStart(TODAY) }, { ts: NOW }, { ts: NOW + 1 }];
+    eq("창 안 점만", A.inWindow(pts, today).length, 2);
+  }
+
+  console.log("\n[5] 방별 시계열·끊김");
+  {
+    var pts = A.parseDay(TODAY, {
+      "0900": { ts: A.keyToTs(TODAY, "0900"), stand: { temp: 21 }, wall: {} },
+      "0910": { ts: A.keyToTs(TODAY, "0910"), stand: { temp: 21.5 }, wall: { temp: 23 } },
+      "1200": { ts: A.keyToTs(TODAY, "1200"), stand: { temp: 22 }, wall: { temp: 24 } }
+    });
+    var s = A.series(pts, "stand");
+    eq("거실 시계열 3점", s.length, 3);
+    eq("정호 방 시계열 2점", A.series(pts, "wall").length, 2);
+    eq("시계열 값", s.map(function (p) { return p.v; }), [21, 21.5, 22]);
+
+    var segs = A.segments(s, A.GAP_MS);
+    eq("09:10→12:00 은 끊긴다", segs.length, 2);
+    eq("첫 토막 두 점", segs[0].length, 2);
+    var segs2 = A.segments(s, 3 * 60 * 60 * 1000);
+    eq("3시간 기준이면 한 선", segs2.length, 1);
+    eq("빈 시계열", A.segments([]), []);
+  }
+
+  console.log("\n[6] 축 범위·눈금");
+  {
+    var sc = A.scaleFor([21.5, 23.0, 22.2], 2);
+    ok("최소값 아래로 내림", sc.min < 21.5, sc.min);
+    ok("최대값 위로 올림", sc.max > 23.0, sc.max);
+    eq("0.5 단위", Math.round(sc.min * 2) / 2, sc.min);
+    var flat = A.scaleFor([22, 22], 2);
+    ok("값이 같아도 폭 2 이상", flat.max - flat.min >= 2, [flat.min, flat.max]);
+    var emp = A.scaleFor([], 2);
+    ok("값 없으면 empty", emp.empty === true);
+    eq("눈금 4개", A.ticks(20, 26, 4).length, 4);
+    eq("눈금 양끝", [A.ticks(20, 26, 4)[0], A.ticks(20, 26, 4)[3]], [20, 26]);
+  }
+
+  console.log("\n[7] 요약 통계");
+  {
+    var st = A.stats([{ v: 21 }, { v: 22 }, { v: 23 }]);
+    eq("최저", st.min, 21);
+    eq("최고", st.max, 23);
+    eq("평균", st.avg, 22);
+    eq("개수", st.count, 3);
+    eq("값 없으면 null", A.stats([]), null);
+    eq("소수 첫째 자리", A.fmt1(22.25), "22.3");
+    eq("null 표기", A.fmt1(null), "--");
+    eq("숫자 아님 표기", A.fmt1(NaN), "--");
+  }
+
+  console.log("\n[8] 툴팁·경로");
+  {
+    var xFor = function (ts) { return (ts - NOW) / 1000 + 100; };
+    var pts = [{ ts: NOW, stand: 22, hum: 52, wall: 23.5 }, { ts: NOW + 10000, stand: 22.5, hum: 51, wall: 23 }];
+    eq("가까운 점 1", A.nearestIndex(pts, 100, xFor), 0);
+    eq("가까운 점 2", A.nearestIndex(pts, 120, xFor), 1);
+    eq("툴팁에 두 방", [A.tipHTML(pts[0]).indexOf("거실") >= 0, A.tipHTML(pts[0]).indexOf("정호 방") >= 0], [true, true]);
+    ok("툴팁에 시각", A.tipHTML(pts[0]).indexOf("16:00") >= 0);
+    ok("툴팁에 습도", A.tipHTML(pts[0]).indexOf("52") >= 0);
+    var pathD = A.linePath([{ ts: 1000, v: 20 }, { ts: 2000, v: 21 }], function (t) { return t / 1000; }, function (v) { return 100 - v; });
+    eq("경로 문자열", pathD, "M1.0 80.0L2.0 79.0");
+    eq("빈 경로", A.linePath([], function () { return 0; }, function () { return 0; }), "");
+  }
+
+  console.log("\n[9] 표시 문구");
+  {
+    eq("방금", A.relTime(NOW - 20000, NOW), "방금");
+    eq("5분 전", A.relTime(NOW - 5 * 60000, NOW), "5분 전");
+    eq("2시간 전", A.relTime(NOW - 2 * A.HOUR, NOW), "2시간 전");
+    eq("1일 전", A.relTime(NOW - 1.5 * A.DAY, NOW), "1일 전");
+    eq("미래는 방금", A.relTime(NOW + 5000, NOW), "방금");
+    eq("live", A.liveState(NOW - 5 * 60000, NOW), "live");
+    eq("stale(26분)", A.liveState(NOW - 26 * 60000, NOW), "stale");
+    eq("none", A.liveState(null, NOW), "none");
+    eq("오늘 라벨", A.dayLabel(TODAY, NOW), "11.29 오늘");
+    eq("어제 라벨", A.dayLabel("2026-11-28", NOW), "11.28 어제");
+    eq("지난 날 라벨", A.dayLabel("2026-11-20", NOW), "11.20");
+    eq("오늘·24시간 이동 1일", [A.stepFor("today"), A.stepFor("24h")], [1, 1]);
+    eq("7일 이동 7일", A.stepFor("7d"), 7);
+  }
+
+  console.log("\n[10] 가로축 눈금");
+  {
+    var t = A.xTicks(A.periodWindow("today", TODAY, NOW), "today");
+    eq("오늘 눈금 시각", t.map(function (x) { return x.label; }), ["00:00", "06:00", "12:00"]);
+    ok("오늘 눈금은 지금을 넘지 않는다", t[t.length - 1].ts < NOW);
+    var d7 = A.xTicks(A.periodWindow("7d", TODAY, NOW), "7d");
+    eq("7일 눈금 7개", d7.length, 7);
+    eq("7일 첫 눈금", d7[0].label, "11.23");
+    eq("7일 마지막 눈금", d7[6].label, "11.29");
+    var h24 = A.xTicks(A.periodWindow("24h", TODAY, NOW), "24h");
+    ok("24시간 눈금 4~5개", h24.length >= 4 && h24.length <= 5, h24.length);
+  }
+
+  console.log("\n" + (fail ? "✗ 실패 " + fail + "건" : "✓ 전부 통과") + " (" + pass + "개 확인)\n");
+  globalThis.__HOME_TEMP_TEST_FAIL = (globalThis.__HOME_TEMP_TEST_FAIL || 0) + fail;
+})();
