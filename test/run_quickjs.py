@@ -94,9 +94,17 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261129b", 'HT_APP_VERSION = "20261129b"' in html)
+    check("HT_APP_VERSION = 20261129c", 'HT_APP_VERSION = "20261129c"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
+    check("뷰포트가 확대·축소를 막지 않음",
+          "maximum-scale" not in html and "user-scalable" not in html,
+          "maximum-scale / user-scalable 가 있으면 핀치 줌이 막힙니다")
+    check("그래프 touch-action 에 pinch-zoom 허용",
+          bool(re.search(r"\.chart svg\{[^}]*touch-action:[^;}]*pinch-zoom", html)),
+          re.search(r"\.chart svg\{[^}]*\}", html))
+    check("html·body 에 touch-action 없음",
+          not re.search(r"html,\s*body\{[^}]*touch-action", html))
     check("외부 스크립트 없음(CDN 미사용)", not re.search(r'<script[^>]+src="https?://', html))
 
     man = json.loads(read("manifest.json"))
@@ -107,9 +115,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261129b", ver.get("version") == "20261129b", ver.get("version"))
-    check("버전 세 곳 일치(html·sw·version.json)",
-          'const VERSION = "20261129b"' in read("sw.js") and 'FALLBACK_VERSION = "20261129b"' in read("pwa.js"))
+    check("version.json = 20261129c", ver.get("version") == "20261129c", ver.get("version"))
+    check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
+          'const VERSION = "20261129c"' in read("sw.js") and 'FALLBACK_VERSION = "20261129c"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
@@ -125,6 +133,19 @@ def check_shell():
     check("app — 습도 툴팁", "tipHumHTML" in app and "거실 습도" in app)
     check("app — 개인 이름 하드코딩 없음", "카일" not in app and "김기춘" not in app)
     check("index.html — 개인 이름 없음", "카일" not in html and "김기춘" not in html)
+
+    # ── 핀치 줌(두 손가락 확대·축소) 보장 ──
+    chart_bind = re.search(r"function bindChart\([^\n]*\n(?:.*?)\n  \}", app, re.S)
+    body = chart_bind.group(0) if chart_bind else ""
+    check("app — 그래프 터치 핸들러에 preventDefault 없음",
+          bool(body) and ".preventDefault(" not in body,
+          "그래프 터치에서 preventDefault 를 부르면 핀치 줌이 막힙니다")
+    check("app — 터치 리스너가 passive", "{ passive: true }" in body)
+    check("app — 한 손가락만 툴팁(tipGestureAllowed)",
+          "tipGestureAllowed" in app and "ev.touches.length === 1" in app)
+    check("app — 두 손가락이면 툴팁을 거둠",
+          "ev.touches.length !== 1" in body and "hideTip(name); return;" in body)
+    check("app — 두 번째 손가락 포인터는 무시", "isPrimary === false" in app)
 
     wf = read(".github/workflows/collect.yml")
     check("워크플로 cron */10", "cron: '*/10 * * * *'" in wf)

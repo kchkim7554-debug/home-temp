@@ -192,6 +192,19 @@
     ok("24시간 눈금 4~5개", h24.length >= 4 && h24.length <= 5, h24.length);
   }
 
+  console.log("\n[11] 핀치 줌 · 툴팁 손가락 수");
+  {
+    eq("한 손가락 터치 → 툴팁 보임", A.tipGestureAllowed({ touches: [{ clientX: 10 }] }), true);
+    eq("두 손가락 → 브라우저 확대·축소에 맡김", A.tipGestureAllowed({ touches: [{}, {}] }), false);
+    eq("세 손가락", A.tipGestureAllowed({ touches: [{}, {}, {}] }), false);
+    eq("손 뗀 상태(touches 0)", A.tipGestureAllowed({ touches: [] }), false);
+    eq("마우스 포인터", A.tipGestureAllowed({ pointerType: "mouse", isPrimary: true }), true);
+    eq("펜 포인터", A.tipGestureAllowed({ pointerType: "pen", isPrimary: true }), true);
+    eq("첫 손가락 포인터", A.tipGestureAllowed({ pointerType: "touch", isPrimary: true }), true);
+    eq("두 번째 손가락 포인터", A.tipGestureAllowed({ pointerType: "touch", isPrimary: false }), false);
+    eq("이벤트 없음", A.tipGestureAllowed(null), false);
+  }
+
   console.log("\n" + (fail ? "✗ 실패 " + fail + "건" : "✓ 전부 통과") + " (" + pass + "개 확인)\n");
   globalThis.__HOME_TEMP_TEST_FAIL = (globalThis.__HOME_TEMP_TEST_FAIL || 0) + fail;
 })();

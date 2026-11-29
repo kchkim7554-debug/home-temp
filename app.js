@@ -1,5 +1,5 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-11-29 · v2026.11.29b)
+   app.js — 우리집 실내온도 (2026-11-29 · v2026.11.29c)
    ---------------------------------------------------------------------
    Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도를 읽어
      ① 첫 화면 — 현재 온도 2개 · 기간 선택 · 온도 그래프 · 습도 그래프
@@ -273,6 +273,15 @@
       '<div><b style="color:#10a394">거실 습도</b> ' + v + "</div>";
   }
 
+  /* 그래프 툴팁은 한 손가락일 때만 — 두 손가락 이상(핀치 줌)은 브라우저에 그대로 맡긴다.
+     터치 이벤트는 touches 개수로, 포인터 이벤트는 isPrimary 로 판단한다. */
+  function tipGestureAllowed(ev) {
+    if (!ev) return false;
+    if (ev.touches) return ev.touches.length === 1;
+    if (ev.isPrimary === false) return false;
+    return true;
+  }
+
   function linePath(pts, xFor, yFor) {
     if (!pts || !pts.length) return "";
     var d = "M" + xFor(pts[0].ts).toFixed(1) + " " + yFor(pts[0].v).toFixed(1);
@@ -315,7 +324,8 @@
     periodWindow: periodWindow, inWindow: inWindow, series: series, segments: segments,
     scaleFor: scaleFor, ticks: ticks, stats: stats, fmt1: fmt1, nearestIndex: nearestIndex,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
-    tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks
+    tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks,
+    tipGestureAllowed: tipGestureAllowed
   };
   try { W.__homeTempTest = API; } catch (e) {}
 
@@ -637,12 +647,33 @@
       return (cx - rect.left) * (c.geo.w / rect.width);
     }
     function show(ev) { showTip(name, at(ev)); }
-    svg.onpointerdown = show;
-    svg.onpointermove = function (ev) { if (ev.pointerType === "mouse" || ev.buttons) show(ev); };
-    svg.onpointerup = show;
+
+    /* 포인터 — 마우스·펜·첫 손가락만. 두 번째 손가락부터는 핀치 줌이므로 건드리지 않는다. */
+    svg.onpointerdown = function (ev) {
+      if (!tipGestureAllowed(ev)) { hideTip(name); return; }
+      show(ev);
+    };
+    svg.onpointermove = function (ev) {
+      if (!tipGestureAllowed(ev)) { hideTip(name); return; }
+      if (ev.pointerType === "mouse" || ev.buttons) show(ev);
+    };
+    svg.onpointerup = function (ev) {
+      if (tipGestureAllowed(ev)) show(ev);
+    };
+    svg.onpointercancel = function () { hideTip(name); };
     svg.onpointerleave = function () { hideTip(name); };
-    svg.ontouchstart = function (ev) { if (ev.cancelable) ev.preventDefault(); show(ev); };
-    svg.ontouchmove = show;
+
+    /* 터치 — preventDefault 를 쓰지 않는다. 그래야 브라우저의 핀치 줌과 세로 스크롤이 살아 있다.
+       한 손가락일 때만 툴팁을 보여 주고, 두 손가락이 닿으면 툴팁을 거둔다. */
+    function touchShow(ev) {
+      if (!ev.touches || ev.touches.length !== 1) { hideTip(name); return; }
+      show(ev);
+    }
+    svg.addEventListener("touchstart", touchShow, { passive: true });
+    svg.addEventListener("touchmove", touchShow, { passive: true });
+    svg.addEventListener("touchend", function (ev) {
+      if (!ev.touches || ev.touches.length === 0) hideTip(name);
+    }, { passive: true });
   }
 
   function showTip(name, px) {

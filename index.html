@@ -118,7 +118,9 @@ body.pwa-bar .app{padding-bottom:74px}
 .legend .rng{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
 .legend b{color:var(--ink2);font-weight:800;font-size:11px}
 .chart{position:relative;width:100%}
-.chart svg{display:block;width:100%;height:100%;overflow:visible;touch-action:pan-y}
+/* touch-action — 세로 스크롤(pan-y)과 두 손가락 확대·축소(pinch-zoom)를 모두 허용한다.
+   pan-y 만 두면 핀치 줌이 막히므로 pinch-zoom 을 반드시 함께 적는다. */
+.chart svg{display:block;width:100%;height:100%;overflow:visible;touch-action:pan-y pinch-zoom}
 .chart .axis{fill:var(--dim);font-size:8.5px;font-variant-numeric:tabular-nums}
 .chart .grid{stroke:#e4f1ec;stroke-width:1}
 .tip{position:absolute;pointer-events:none;background:rgba(255,255,255,.98);border:1px solid var(--line);
@@ -347,7 +349,7 @@ td .miss{color:var(--dim)}
   </div>
 </div>
 
-<script>window.HT_APP_VERSION = "20261129b";</script>
+<script>window.HT_APP_VERSION = "20261129c";</script>
 <script src="app.js"></script>
 <script src="pwa.js"></script>
 </body>
