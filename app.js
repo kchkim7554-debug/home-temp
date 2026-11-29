@@ -496,12 +496,29 @@
       : "");
 
     var empty = $("emptyChart");
+    var note = $("chartNote");
     if (!allVals.length) {
       empty.hidden = false;
+      if (note) note.hidden = true;
       state.geo = null;
       return;
     }
     empty.hidden = true;
+
+    /* 수집을 막 시작해 점이 오른쪽 끝에 몰려 있을 때 — 안내 한 줄 */
+    if (note) {
+      var tsList = pts.map(function (p) { return p.ts; });
+      var dataSpan = tsList.length > 1 ? Math.max.apply(null, tsList) - Math.min.apply(null, tsList) : 0;
+      var winSpan = Math.max(1, win.end - win.start);
+      if (tsList.length >= 1 && dataSpan < winSpan * 0.15) {
+        var q0 = kstParts(Math.min.apply(null, tsList));
+        note.innerHTML = "<b>" + pad2(q0.hh) + ":" + pad2(q0.mm) + "부터 수집 중</b>" +
+          "<br>10분마다 쌓이는 값이 선으로 이어집니다";
+        note.hidden = false;
+      } else {
+        note.hidden = true;
+      }
+    }
 
     var span = Math.max(1, win.end - win.start);
     var xFor = function (ts) { return padL + (ts - win.start) / span * iw; };
@@ -547,7 +564,9 @@
 
     function drawSeries(ser, color, gradId) {
       segments(ser, GAP_MS).forEach(function (seg) {
-        if (seg.length > 1) {
+        var span = seg.length > 1 ? xFor(seg[seg.length - 1].ts) - xFor(seg[0].ts) : 0;
+        /* 점이 한 곳에 몰려 있을 때는 아래를 채우지 않는다(세로 띠처럼 보임) */
+        if (seg.length > 1 && span >= 24) {
           var area = linePath(seg, xFor, yFor);
           area += "L" + xFor(seg[seg.length - 1].ts).toFixed(1) + " " + (padT + ih).toFixed(1);
           area += "L" + xFor(seg[0].ts).toFixed(1) + " " + (padT + ih).toFixed(1) + "Z";
@@ -558,6 +577,14 @@
           "stroke-linejoin": "round", "stroke-linecap": "round"
         }));
       });
+      /* 점이 적을 때는 점을 찍어 준다 — 수집 첫날에도 값이 보이도록 */
+      if (ser.length && ser.length <= 40) {
+        ser.forEach(function (p) {
+          svg.appendChild(el("circle", {
+            cx: xFor(p.ts), cy: yFor(p.v), r: 2.1, fill: color, "fill-opacity": ".9"
+          }));
+        });
+      }
     }
     drawSeries(sWall, "#fb923c", "gw");
     drawSeries(sStand, "#38bdf8", "gs");

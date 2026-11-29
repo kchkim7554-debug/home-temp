@@ -109,6 +109,10 @@ body.pwa-bar .app{padding-bottom:70px}
 .emptychart{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:11px;color:var(--dim);text-align:center;line-height:1.6}
 .emptychart[hidden]{display:none}
+.chartnote{position:absolute;left:10px;top:23px;right:34%;font-size:9.5px;line-height:1.5;color:#6f9c90;
+  pointer-events:none}
+.chartnote[hidden]{display:none}
+.chartnote b{color:#8fb3a8;font-weight:700}
 
 /* ── 요약 ──────────────────────────────── */
 .sumcard{padding:8px 11px 9px;margin-bottom:8px}
@@ -235,6 +239,7 @@ td .miss{color:var(--dim)}
       <svg id="svg" viewBox="0 0 360 168" preserveAspectRatio="none" aria-label="실내온도 꺾은선 그래프"></svg>
       <div class="tip" id="tip"></div>
       <div class="emptychart" id="emptyChart" hidden>이 기간에는 아직 측정값이 없습니다.</div>
+      <div class="chartnote" id="chartNote" hidden></div>
     </div>
   </div>
 
