@@ -133,6 +133,10 @@ def check_shell():
     check("표 본문만 세로 스크롤",
           "overflow-y:auto" in sc_rule and "-webkit-overflow-scrolling:touch" in sc_rule, sc_rule)
     check("표 머리글은 스크롤해도 위에 고정", bool(re.search(r"th\{[^}]*position:sticky", html)))
+    check("표 머리글 배경이 행을 덮는다(border-collapse:separate)",
+          bool(re.search(r"table\{[^}]*border-collapse:separate", html))
+          or "border-collapse:collapse" not in html,
+          "collapse 상태에서는 고정 머리글 뒤로 행이 비쳐 보입니다")
     check("통계 화면 하단 버튼 고정(sticky bottom)",
           'class="gobtn bottombar"' in html and "position:sticky" in rule(".bottombar"))
     check("외부 스크립트 없음(CDN 미사용)", not re.search(r'<script[^>]+src="https?://', html))

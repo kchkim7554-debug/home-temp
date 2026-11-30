@@ -175,7 +175,8 @@ body.pwa-bar .app{padding-bottom:74px}
   border-radius:0 0 11px 11px}
 .thead h2{font-size:11.5px;margin:0;font-weight:800;color:var(--ink2)}
 .thead .cnt{font-size:9.5px;color:var(--dim)}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+/* border-collapse:separate — collapse 상태에서는 고정된 th 의 배경이 스크롤된 행을 덮지 못한다(크롬) */
+table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 th{font-size:9.5px;color:var(--dim);font-weight:700;text-align:right;padding:3px 8px;border-bottom:1px solid var(--line);
   position:sticky;top:0;z-index:2;background:var(--card)}
 th:first-child{text-align:left}
