@@ -91,10 +91,16 @@ def check_shell():
     check("민트 배경", "--bg:#e6faf5" in html and "--mintsoft" in html)
     check("요약(최저·최고·평균)", "최저" in html and "최고" in html and "평균" in html)
     check("최근 측정 표", 'id="tbody"' in html and "최근 측정" in html)
+    check("월별 측정 기록 리스트", 'id="monthList"' in html and "측정 기록" in html and 'id="monthCnt"' in html)
+    check("달을 누르면 열리는 한 달 기록 카드", 'id="cardMonth"' in html and 'id="monthTitle"' in html
+          and 'id="cardMonth" hidden' in html)
+    check("월 목록으로 돌아가는 버튼", 'id="btnMonthList"' in html and "월 목록" in html)
+    check("달 항목은 누를 수 있는 리스트(data-month)", 'data-month="' in read("app.js"))
+    check("일자 구분 줄 스타일", bool(re.search(r"tr\.daysep td\{[^}]*", html)))
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261130b", 'HT_APP_VERSION = "20261130b"' in html)
+    check("HT_APP_VERSION = 20261130c", 'HT_APP_VERSION = "20261130c"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -149,9 +155,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261130b", ver.get("version") == "20261130b", ver.get("version"))
+    check("version.json = 20261130c", ver.get("version") == "20261130c", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261130b"' in read("sw.js") and 'FALLBACK_VERSION = "20261130b"' in read("pwa.js"))
+          'const VERSION = "20261130c"' in read("sw.js") and 'FALLBACK_VERSION = "20261130c"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
@@ -169,8 +175,19 @@ def check_shell():
           "45 * 60 * 1000" not in app and "function gapLimitFor" in app,
           "그리기가 gapLimitFor(기간) 기준을 쓰는지 확인")
     check("app — 그리기가 기간별 끊김 기준을 쓴다", "segments(ser, gapLimitFor(state.period))" in app)
-    check("app — 표는 14건 제한이 아니라 표 안쪽 스크롤",
-          "slice(-14)" not in app and "var ROW_LIMIT" in app and "function tableRows" in app)
+    check("app — 표 건수 상한(300건) 없음",
+          "ROW_LIMIT" not in app and "생략</td>" not in app and "이전 '" not in app,
+          "남아 있으면 오래된 기록이 잘립니다")
+    check("app — 한 달 전체를 제한 없이 그린다",
+          "function tableRows" in app and "slice(0, shown)" not in app)
+    check("app — 달별 묶음·요약(monthIndex)",
+          "function monthIndex" in app and "function monthLabel" in app and "function groupByDay" in app)
+    check("app — 저장된 날짜 전부를 받아 달을 센다",
+          "function ensureDays" in app and "function loadMonths" in app and "shallow=true" in app)
+    check("app — 달을 주소로 기억(#/stats/2026-11)",
+          '"#/stats/" + key' in app and r"#\/stats\/(\d{4}-\d{2})$" in app)
+    check("app — 월 목록 복귀·달 열기",
+          "function openMonth" in app and "function closeMonth" in app and 'closest("[data-month]")' in app)
     check("app — 표 스크롤 안내(data-more)",
           "function moreBelow" in app and 'wrap.setAttribute("data-more"' in app)
     check("app — 화면을 오갈 때 그래프를 다시 그린다",

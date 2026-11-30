@@ -223,29 +223,75 @@
     eq("이벤트 없음", A.tipGestureAllowed(null), false);
   }
 
-  console.log("\n[12] 최근 측정 표 · 표 안쪽 스크롤");
+  console.log("\n[12] 월별 기록 · 건수 제한 없음");
   {
+    eq("monthOf", A.monthOf("2026-11-29"), "2026-11");
+    eq("monthOf 빈 값", A.monthOf(""), "");
+    eq("monthLabel", A.monthLabel("2026-11"), "2026년 11월");
+    eq("monthLabel 1월", A.monthLabel("2027-01"), "2027년 1월");
+    eq("monthLabel 형식이 다르면 그대로", A.monthLabel("2026-11-01"), "2026-11-01");
+    eq("comma", A.comma(1234567), "1,234,567");
+    eq("comma 세 자리", A.comma(980), "980");
+    eq("weekdayKo 2026-11-30(월)", A.weekdayKo("2026-11-30"), "월");
+    eq("weekdayKo 2026-11-29(일)", A.weekdayKo("2026-11-29"), "일");
+    eq("weekdayKo 형식 오류", A.weekdayKo("x"), "");
+
+    var mkp = function (day, hh, stand) {
+      return { ts: A.keyToTs(day, hh), stand: stand, wall: 23, hum: 45 };
+    };
+    var days = ["2026-09-30", "2026-10-01", "2026-10-31", "2026-11-01", "2026-11-02", "nope"];
+    var loaded = {
+      "2026-09-30": [mkp("2026-09-30", "0900", 20)],
+      "2026-10-01": [mkp("2026-10-01", "0900", 21), mkp("2026-10-01", "0910", 23)],
+      "2026-10-31": [mkp("2026-10-31", "0900", 22)],
+      "2026-11-01": [mkp("2026-11-01", "0900", 24), mkp("2026-11-01", "0910", null)],
+      "2026-11-02": [mkp("2026-11-02", "0900", 21)]
+    };
+    var mi = A.monthIndex(days, loaded);
+    eq("달은 최신순", mi.map(function (m) { return m.key; }), ["2026-11", "2026-10", "2026-09"]);
+    eq("달 이름", mi[0].label, "2026년 11월");
+    eq("11월 건수(값없는 기록 포함)", mi[0].count, 3);
+    eq("11월 기록한 날 수", mi[0].days, 2);
+    eq("11월 최저", mi[0].min, 21);
+    eq("11월 최고", mi[0].max, 24);
+    eq("11월 평균(값 있는 2건)", mi[0].avg, 22.5);
+    eq("10월 건수", mi[1].count, 3);
+    eq("10월 최저/최고", [mi[1].min, mi[1].max], [21, 23]);
+    eq("기록이 한 건인 달", [mi[2].count, mi[2].min, mi[2].max], [1, 20, 20]);
+    eq("달의 마지막 날", mi[1].last, "2026-10-31");
+    var emptyMi = A.monthIndex(["2026-12-01"], {});
+    eq("아직 못 받은 달도 목록에", emptyMi.map(function (m) { return m.key; }), ["2026-12"]);
+    eq("못 받은 달은 건수 0·값 없음", [emptyMi[0].count, emptyMi[0].min, emptyMi[0].avg], [0, null, null]);
+    eq("날짜 없는 달", A.monthIndex([], loaded), []);
+    eq("monthDays", A.monthDays(days, "2026-11"), ["2026-11-01", "2026-11-02"]);
+
     var mk = function (n) {
       var out = [];
       for (var i = 0; i < n; i++) out.push({ ts: NOW + i * 60000, stand: 22, wall: 23, hum: 44 });
       return out;
     };
-    var all = mk(20);
-    var r = A.tableRows(all, 10);
-    eq("최대 행 수만", r.list.length, 10);
-    eq("최신이 맨 위", r.list[0].ts, all[19].ts);
-    eq("그 다음이 두 번째", r.list[1].ts, all[18].ts);
-    eq("전체 건수", r.total, 20);
-    eq("표시 건수", r.shown, 10);
-    eq("생략됨 표시", r.truncated, true);
-    var small = A.tableRows(mk(5), 10);
-    eq("적으면 그대로", [small.list.length, small.truncated], [5, false]);
-    eq("빈 표", A.tableRows([], 10), { list: [], total: 0, shown: 0, truncated: false });
+    var all = mk(1500);
+    var r = A.tableRows(all);
+    eq("상한 없이 전부(1,500건)", r.list.length, 1500);
+    eq("전체 건수", r.total, 1500);
+    eq("잘라내지 않음", r.truncated, false);
+    eq("최신이 맨 위", r.list[0].ts, all[1499].ts);
+    eq("맨 아래는 가장 오래된 기록", r.list[1499].ts, all[0].ts);
+    eq("빈 표", A.tableRows([]), { list: [], total: 0, shown: 0, truncated: false });
     eq("들어온 순서와 상관없이 최신순", A.tableRows(mk(4)).list.map(function (p) { return p.ts; }),
        [NOW + 3 * 60000, NOW + 2 * 60000, NOW + 60000, NOW]);
-    ok("기본 상한은 300건 이상", A.ROW_LIMIT >= 300, A.ROW_LIMIT);
-    eq("기본 상한은 7일치(1,008건)를 덜어 낸다", A.tableRows(mk(1008)).list.length, A.ROW_LIMIT);
     eq("원본 배열을 건드리지 않음", all[0].ts, NOW);
+    ok("300건 상한이 남아 있지 않다", A.ROW_LIMIT === undefined, A.ROW_LIMIT);
+
+    var g = A.groupByDay([
+      mkp("2026-11-30", "0010", 22), mkp("2026-11-30", "0020", 22),
+      mkp("2026-11-29", "2350", 21)
+    ]);
+    eq("날짜별 묶음 수", g.length, 2);
+    eq("최신 날짜가 앞", g[0].day, "2026-11-30");
+    eq("그 날 기록 수", g[0].list.length, 2);
+    ok("묶음 안은 최신 시각이 앞", g[0].list[0].ts > g[0].list[1].ts);
+    eq("빈 배열", A.groupByDay([]), []);
 
     eq("스크롤 위 → 더 있음", A.moreBelow(0, 300, 900), true);
     eq("중간 → 더 있음", A.moreBelow(300, 300, 900), true);

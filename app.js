@@ -1,9 +1,10 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-11-30 · v2026.11.30b)
+   app.js — 우리집 실내온도 (2026-11-30 · v2026.11.30c)
    ---------------------------------------------------------------------
    Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도를 읽어
      ① 첫 화면 — 현재 온도 2개 · 기간 선택 · 온도 그래프 · 습도 그래프
-     ② 통계 화면 — 선택 기간 최저·최고·평균과 최근 측정 표
+     ② 통계 화면 — 선택 기간 최저·최고·평균 · 월별 측정 기록 리스트
+        (한 달을 누르면 그 달의 일자·시간별 전체 기록을 건수 제한 없이)
    로 보여 준다. 그래프는 외부 라이브러리 없이 SVG 로 직접 그린다.
    아래쪽 "순수 함수"는 DOM 없이도 돌아가 test/*.test.js 가 검사한다.
    ===================================================================== */
@@ -218,17 +219,93 @@
     };
   }
 
-  /* 최근 측정 표 — 7일은 10분 간격이면 1,000건이 넘는다.
-     한 번에 다 그리지 않고 최신 ROW_LIMIT 건까지만 그린 뒤, 나머지는 그 영역의 스크롤로 본다. */
-  var ROW_LIMIT = 300;
+  /* 월별 측정 기록 — 저장된 날짜(YYYY-MM-DD)를 달로 묶는다.
+     한 달은 10분 간격이어도 4,400건 남짓이라 건수 상한을 두지 않고 그 달 전체를 그린다. */
+  function monthOf(day) { return String(day || "").slice(0, 7); }
 
-  /* 점 배열 → 표에 그릴 행(최신이 맨 위)과 전체·생략 건수 */
-  function tableRows(points, limit) {
+  function monthLabel(key) {
+    var m = /^(\d{4})-(\d{2})$/.exec(String(key || ""));
+    if (!m) return String(key || "");
+    return (+m[1]) + "년 " + (+m[2]) + "월";
+  }
+
+  var WD_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+  /* 날짜(YYYY-MM-DD) → 요일 한 글자. dayStart 는 KST 자정이라 UTC 로 되돌려 읽는다. */
+  function weekdayKo(day) {
+    var s = dayStart(day);
+    if (!isFinite(s)) return "";
+    return WD_KO[new Date(s + KST_OFFSET).getUTCDay()];
+  }
+
+  function comma(n) {
+    var s = String(Math.round(Number(n) || 0));
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 === 0) out += ",";
+      out += s.charAt(i);
+    }
+    return out;
+  }
+
+  /* 날짜 키 배열 + 날짜별 점 → 달별 요약 [{key, label, days, count, min, max, avg, last}] 최신 달이 앞.
+     최저·최고·평균은 거실 온도 기준. */
+  function monthIndex(days, loaded) {
+    var map = {};
+    var order = [];
+    (days || []).forEach(function (day) {
+      var key = monthOf(day);
+      if (!/^\d{4}-\d{2}$/.test(key)) return;
+      var m = map[key];
+      if (!m) {
+        m = map[key] = { key: key, label: monthLabel(key), days: 0, count: 0,
+          n: 0, sum: 0, min: null, max: null, last: "" };
+        order.push(key);
+      }
+      m.days++;
+      if (day > m.last) m.last = day;
+      (loaded && loaded[day] ? loaded[day] : []).forEach(function (p) {
+        m.count++;
+        var v = p.stand;
+        if (typeof v === "number" && isFinite(v)) {
+          m.n++;
+          m.sum += v;
+          if (m.min === null || v < m.min) m.min = v;
+          if (m.max === null || v > m.max) m.max = v;
+        }
+      });
+    });
+    order.sort().reverse();
+    return order.map(function (k) {
+      var m = map[k];
+      return {
+        key: m.key, label: m.label, days: m.days, count: m.count, last: m.last,
+        min: m.min, max: m.max, avg: m.n ? m.sum / m.n : null
+      };
+    });
+  }
+
+  /* 한 달에 속한 날짜만 골라 점 배열로 (오름차순) */
+  function monthDays(days, key) {
+    return (days || []).filter(function (d) { return monthOf(d) === key; });
+  }
+
+  /* 점 배열 → 표에 그릴 행(최신이 맨 위). 건수 상한 없음. */
+  function tableRows(points) {
     var all = (points || []).slice().sort(function (a, b) { return b.ts - a.ts; });
-    var max = (limit === null || limit === undefined) ? ROW_LIMIT : Number(limit);
-    if (!(max > 0)) max = ROW_LIMIT;
-    var shown = Math.min(all.length, max);
-    return { list: all.slice(0, shown), total: all.length, shown: shown, truncated: all.length > max };
+    return { list: all, total: all.length, shown: all.length, truncated: false };
+  }
+
+  /* 점 배열 → 날짜별 묶음(최신 날짜가 앞, 각 묶음 안도 최신이 앞) */
+  function groupByDay(points) {
+    var out = [];
+    var cur = null;
+    tableRows(points).list.forEach(function (p) {
+      var day = dayKey(p.ts);
+      if (!cur || cur.day !== day) { cur = { day: day, list: [] }; out.push(cur); }
+      cur.list.push(p);
+    });
+    return out;
   }
 
   /* 스크롤 영역 아래쪽에 아직 더 있을 때만 '더 있음' 안내를 켠다 */
@@ -352,7 +429,9 @@
     periodWindow: periodWindow, inWindow: inWindow, series: series, segments: segments,
     gapLimitFor: gapLimitFor,
     scaleFor: scaleFor, ticks: ticks, stats: stats, fmt1: fmt1, nearestIndex: nearestIndex,
-    ROW_LIMIT: ROW_LIMIT, tableRows: tableRows, moreBelow: moreBelow,
+    monthOf: monthOf, monthLabel: monthLabel, monthIndex: monthIndex, monthDays: monthDays,
+    weekdayKo: weekdayKo, comma: comma, tableRows: tableRows, groupByDay: groupByDay,
+    moreBelow: moreBelow,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
     tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks,
     tipGestureAllowed: tipGestureAllowed
@@ -378,7 +457,13 @@
     latest: null,
     firstDay: "",
     daysLoaded: {},
+    dayFetching: {},
+    allDays: [],
+    months: [],
+    monthOpen: null,
     loading: false,
+    loadingMonths: false,
+    monthLoading: null,
     view: "home",
     charts: {}
   };
@@ -438,20 +523,72 @@
       if (!latest) return;
       var changed = !state.latest || Number(latest.ts) !== Number(state.latest.ts);
       state.latest = latest;
-      if (changed) load(true); else renderNow();
+      if (changed) load(true).then(loadMonths); else renderNow();
     }).catch(function () {});
   }
 
-  /* 가장 오래된 기록의 날짜 — ‹ 버튼을 언제까지 열어 둘지 정한다 */
-  function loadFirstDay() {
+  /* 가장 오래된 기록의 날짜 — ‹ 버튼을 언제까지 열어 둘지 정한다.
+     저장된 날짜 목록은 월별 리스트의 바탕이기도 하다. */
+  function fetchDayKeys() {
     return W.fetch(FB + "/logs.json?shallow=true", { cache: "no-store" })
       .then(function (r) { return r && r.ok ? r.json() : null; })
       .then(function (obj) {
-        if (!obj || typeof obj !== "object") return;
+        if (!obj || typeof obj !== "object") return state.allDays;
         var keys = Object.keys(obj).filter(function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k); }).sort();
-        if (keys.length) { state.firstDay = keys[0]; renderChrome(); }
+        if (keys.length) { state.allDays = keys; state.firstDay = keys[0]; renderChrome(); }
+        return state.allDays;
       })
-      .catch(function () {});
+      .catch(function () { return state.allDays; });
+  }
+
+  /* 아직 안 받은 날짜만 받는다 — 네 개씩 동시에. 한 번 받은 날은 기억한다. */
+  function ensureDays(list) {
+    var need = [];
+    (list || []).forEach(function (d) {
+      if (!state.daysLoaded[d] && !state.dayFetching[d]) need.push(d);
+    });
+    if (!need.length) return Promise.resolve();
+    var i = 0;
+    function next() {
+      if (i >= need.length) return Promise.resolve();
+      var day = need[i++];
+      if (state.dayFetching[day]) return next();
+      state.dayFetching[day] = true;
+      return getJSON("logs/" + day).then(function (obj) {
+        state.daysLoaded[day] = parseDay(day, obj);
+      }).catch(function () {
+        delete state.daysLoaded[day];
+      }).then(function () {
+        state.dayFetching[day] = false;
+        return next();
+      });
+    }
+    var workers = [];
+    for (var k = 0; k < Math.min(4, need.length); k++) workers.push(next());
+    return Promise.all(workers);
+  }
+
+  /* 저장된 날짜 전부 → 월별 요약 → 리스트 그리기. 이미 받은 날은 다시 받지 않는다. */
+  function loadMonths() {
+    if (state.monthLoading) return state.monthLoading;
+    state.loadingMonths = true;
+    state.monthLoading = fetchDayKeys()
+      .then(function (keys) { return ensureDays(keys); })
+      .then(function () {
+        if (!state.allDays.length) state.allDays = Object.keys(state.daysLoaded).sort();
+        state.loadingMonths = false;
+        state.monthLoading = null;
+        state.months = monthIndex(state.allDays, state.daysLoaded);
+        renderMonths();
+        if (state.monthOpen) renderMonthTable();
+      })
+      .catch(function () {
+        state.loadingMonths = false;
+        state.monthLoading = null;
+        state.months = monthIndex(state.allDays, state.daysLoaded);
+        renderMonths();
+      });
+    return state.monthLoading;
   }
 
   /* ---------------- 현재 카드 ---------------- */
@@ -758,44 +895,116 @@
       var vals = st ? [f(st.min), f(st.max), f(st.avg)] : ["--", "--", "--"];
       for (var i = 0; i < cells.length; i++) cells[i].textContent = vals[i];
     });
-    setText($("rowCnt"), pts.length ? pts.length + "건" : "");
   }
 
-  /* 표 아래에 더 있으면 그라데이션 안내를 켜고, 바닥까지 내려가면 끈다 */
-  function syncTableHint() {
-    var wrap = $("tableWrap"), sc = $("tableScroll");
+  /* 스크롤 영역 아래에 더 있으면 그라데이션 안내를 켜고, 바닥까지 내려가면 끈다 */
+  function syncHint(wrapId, scrollId) {
+    var wrap = $(wrapId), sc = $(scrollId);
     if (!wrap || !sc) return;
     wrap.setAttribute("data-more", moreBelow(sc.scrollTop, sc.clientHeight, sc.scrollHeight) ? "1" : "0");
   }
 
-  function renderTable() {
-    var body = $("tbody");
-    if (!body) return;
-    var pts = inWindow(state.points, state.win);
-    var res = tableRows(pts);
-    if (!res.list.length) {
-      body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--dim)">' +
-        "이 기간에는 측정값이 없습니다.</td></tr>";
+  function syncTableHint() {
+    syncHint("monthWrap", "monthScroll");
+    syncHint("tableWrap", "tableScroll");
+  }
+
+  /* 월별 리스트 — 저장된 달을 최신순으로. 누르면 그 달 전체 기록이 열린다. */
+  function renderMonths() {
+    var ul = $("monthList");
+    if (!ul) return;
+    var ms = state.months || [];
+    var total = 0;
+    ms.forEach(function (m) { total += m.count; });
+    setText($("monthCnt"), ms.length ? ms.length + "개월 · " + comma(total) + "건" : "");
+    if (!ms.length) {
+      ul.innerHTML = '<li class="mempty">' +
+        (state.loadingMonths ? "불러오는 중…" : "아직 저장된 측정 기록이 없습니다.") + "</li>";
       syncTableHint();
       return;
     }
-    var showDate = state.period !== "today";
-    var rows = res.list.map(function (p) {
-      var q = kstParts(p.ts);
-      var t = showDate
-        ? pad2(q.m) + "." + pad2(q.d) + " " + pad2(q.hh) + ":" + pad2(q.mm)
-        : pad2(q.hh) + ":" + pad2(q.mm);
-      var s = p.stand === null ? '<span class="miss">--</span>' : fmt1(p.stand);
-      var wv = p.wall === null ? '<span class="miss">--</span>' : fmt1(p.wall);
-      var hu = p.hum === null || p.hum === undefined ? '<span class="miss">--</span>' : String(Math.round(p.hum));
-      return "<tr><td>" + t + "</td><td>" + s + "</td><td>" + wv + "</td><td>" + hu + "</td></tr>";
+    ul.innerHTML = ms.map(function (m) {
+      var rng = (m.min === null)
+        ? "온도 기록 없음"
+        : "최저 <b>" + fmt1(m.min) + "°</b> · 최고 <b>" + fmt1(m.max) + "°</b> · 평균 <b>" + fmt1(m.avg) + "°</b>";
+      return '<li class="mrow" data-month="' + m.key + '" role="button" tabindex="0">' +
+        '<div class="mtop"><span class="ym">' + m.label + '</span>' +
+        '<span class="cnt">' + comma(m.count) + '건</span>' +
+        '<span class="ch">›</span></div>' +
+        '<div class="rng2">' + rng + ' · ' + m.days + '일</div></li>';
     }).join("");
-    if (res.truncated) {
-      rows += '<tr class="more"><td colspan="4">최근 ' + res.shown + '건까지 표시 · 이전 ' +
-        (res.total - res.shown) + '건은 생략</td></tr>';
-    }
-    body.innerHTML = rows;
     syncTableHint();
+  }
+
+  /* 한 달 전체 기록 — 일자별로 묶고 각 날 안은 최신 시각이 위. 건수 제한 없음. */
+  function renderMonthTable() {
+    var key = state.monthOpen;
+    var body = $("tbody");
+    if (!key || !body) return;
+    var days = monthDays(state.allDays, key);
+    var pending = days.some(function (d) { return !state.daysLoaded[d]; });
+    var pts = mergeDays(days.map(function (d) { return state.daysLoaded[d] || []; }));
+    var st = stats(series(pts, "stand"));
+    var today = dayKey(Date.now());
+
+    setText($("monthTitle"), monthLabel(key));
+    setText($("monthSub"), pts.length
+      ? comma(pts.length) + "건 · " + days.length + "일" +
+        (st ? " · " + fmt1(st.min) + "°~" + fmt1(st.max) + "° · 평균 " + fmt1(st.avg) + "°" : "")
+      : (pending ? "불러오는 중…" : "이 달에는 측정값이 없습니다."));
+
+    if (!pts.length) {
+      body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--dim)">' +
+        (pending ? "불러오는 중…" : "이 달에는 측정값이 없습니다.") + "</td></tr>";
+      syncTableHint();
+      return;
+    }
+
+    body.innerHTML = groupByDay(pts).map(function (g) {
+      var q = kstParts(dayStart(g.day));
+      var sep = '<tr class="daysep"><td colspan="4">' + pad2(q.m) + "." + pad2(q.d) +
+        " (" + weekdayKo(g.day) + ")" + (g.day === today ? " · 오늘" : "") +
+        '<span class="c">' + comma(g.list.length) + "건</span></td></tr>";
+      return sep + g.list.map(function (p) {
+        var t = kstParts(p.ts);
+        var s = p.stand === null ? '<span class="miss">--</span>' : fmt1(p.stand);
+        var wv = p.wall === null ? '<span class="miss">--</span>' : fmt1(p.wall);
+        var hu = p.hum === null || p.hum === undefined ? '<span class="miss">--</span>' : String(Math.round(p.hum));
+        return "<tr><td>" + pad2(t.hh) + ":" + pad2(t.mm) + "</td><td>" + s + "</td><td>" + wv +
+          "</td><td>" + hu + "</td></tr>";
+      }).join("");
+    }).join("");
+    syncTableHint();
+  }
+
+  /* 달 열기/닫기 — 주소(#/stats/2026-11)로 기억해 뒤로가기와 맞물린다. */
+  function setMonth(key) {
+    state.monthOpen = key || null;
+    var list = $("cardMonths"), one = $("cardMonth");
+    if (list && one) { list.hidden = !!state.monthOpen; one.hidden = !state.monthOpen; }
+    if (state.monthOpen) {
+      renderMonthTable();
+      var sc = $("tableScroll");
+      if (sc) sc.scrollTop = 0;
+    } else {
+      renderMonths();
+    }
+    syncTableHint();
+  }
+
+  function openMonth(key) {
+    if (!key) return;
+    var want = "#/stats/" + key;
+    if (String(W.location.hash || "") === want) { setMonth(key); return; }
+    W.location.hash = want;
+  }
+
+  function closeMonth() {
+    if (state.monthOpen && String(W.location.hash || "").indexOf("#/stats/") === 0) {
+      W.location.hash = "#/stats";
+      return;
+    }
+    setMonth(null);
   }
 
   /* ---------------- 기간 칩 · 날짜 ---------------- */
@@ -827,10 +1036,8 @@
     $("viewDetail").hidden = view !== "detail";
     try { W.scrollTo(0, 0); } catch (e) {}
     if (view === "detail") {
-      renderSummary(); renderTable(); renderChrome();
-      var sc = $("tableScroll");
-      if (sc) sc.scrollTop = 0;
-      syncTableHint();
+      renderSummary(); renderChrome();
+      setMonth(state.monthOpen);
     } else {
       /* 숨겨진 동안(높이 0)에 그렸을 수 있으니 다시 그린다 — 그래프가 남는 높이를 채운다.
          아직 기간 창이 없으면(첫 진입) renderAll 이 그린다. */
@@ -840,16 +1047,37 @@
 
   function routeFromHash() {
     var h = String(W.location.hash || "");
-    setView(h.indexOf("#/stats") === 0 ? "detail" : "home");
+    if (h.indexOf("#/stats") === 0) {
+      var m = /^#\/stats\/(\d{4}-\d{2})$/.exec(h);
+      state.monthOpen = m ? m[1] : null;
+      setView("detail");
+      if (!state.months.length && !state.loadingMonths) loadMonths();
+    } else {
+      state.monthOpen = null;
+      setView("home");
+    }
   }
 
   function goDetail() {
     if (W.location.hash === "#/stats") { setView("detail"); return; }
     W.location.hash = "#/stats";
   }
+
+  /* 실내온도 화면으로 — 해시를 지우고 바로 첫 화면(뒤로가기 기록은 쌓지 않는다) */
   function goHome() {
-    if (W.location.hash) { W.history.back(); return; }
+    state.monthOpen = null;
+    var h = String(W.location.hash || "");
+    if (h) {
+      try { W.history.replaceState(null, "", W.location.pathname + W.location.search); }
+      catch (e) { try { W.location.hash = ""; } catch (e2) {} }
+    }
     setView("home");
+  }
+
+  /* 달 상세에서 ← — 월 목록으로, 목록에서는 첫 화면으로 */
+  function goBack() {
+    if (state.monthOpen) { closeMonth(); return; }
+    goHome();
   }
 
   /* ---------------- 전체 그리기 ---------------- */
@@ -860,16 +1088,15 @@
     drawChart("temp");
     drawChart("hum");
     renderSummary();
-    renderTable();
+    if (state.monthOpen) renderMonthTable(); else renderMonths();
     if (isError) setText($("subLine"), "불러오지 못했습니다 — 🔄 새로고침을 눌러 주세요.");
   }
 
   /* ---------------- 이벤트 ---------------- */
   function reloadAll() {
-    state.daysLoaded = {};
     hideTip("temp");
     hideTip("hum");
-    return load(true);
+    return load(true).then(loadMonths);
   }
 
   function bind() {
@@ -900,14 +1127,17 @@
         if (go.getAttribute("data-go") === "detail") goDetail(); else goHome();
         return;
       }
-      if (t.closest("#btnBack") || t.closest("#btnHome")) { goHome(); return; }
+      var month = t.closest("[data-month]");
+      if (month) { openMonth(month.getAttribute("data-month")); return; }
+      if (t.closest("#btnMonthList")) { closeMonth(); return; }
+      if (t.closest("#btnBack")) { goBack(); return; }
+      if (t.closest("#btnHome")) { goHome(); return; }
     });
 
     $("btnRefresh").addEventListener("click", function () {
       var b = $("btnRefresh");
       b.classList.add("on");
       b.textContent = "⏳";
-      loadFirstDay();
       reloadAll().then(function () {
         b.classList.remove("on");
         b.textContent = "🔄 새로고침";
@@ -933,6 +1163,8 @@
     });
     var tscroll = $("tableScroll");
     if (tscroll) tscroll.addEventListener("scroll", syncTableHint, { passive: true });
+    var mscroll = $("monthScroll");
+    if (mscroll) mscroll.addEventListener("scroll", syncTableHint, { passive: true });
 
     W.addEventListener("resize", function () {
       drawChart("temp"); drawChart("hum"); syncTableHint();
@@ -950,7 +1182,7 @@
   function init() {
     bind();
     routeFromHash();
-    loadFirstDay();
+    loadMonths();
     load(true);
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
