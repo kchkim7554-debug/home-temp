@@ -112,7 +112,7 @@ def check_shell():
         return m.group(1) if m else ""
 
     app_rule = rule(".app")
-    check("앱이 화면 높이를 그대로 쓴다(100dvh)", "min-height:100dvh" in html)
+    check("앱이 화면 높이를 그대로 쓴다(100dvh)", "height:100dvh" in html and "min-height:100dvh" in html)
     check("앱·화면이 세로 flex 로 높이를 채운다",
           "display:flex" in app_rule and "flex-direction:column" in app_rule and
           "flex-direction:column" in rule(".view"), app_rule)
