@@ -94,7 +94,7 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261130a", 'HT_APP_VERSION = "20261130a"' in html)
+    check("HT_APP_VERSION = 20261130b", 'HT_APP_VERSION = "20261130b"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -105,6 +105,36 @@ def check_shell():
           re.search(r"\.chart svg\{[^}]*\}", html))
     check("html·body 에 touch-action 없음",
           not re.search(r"html,\s*body\{[^}]*touch-action", html))
+
+    # ── 레이아웃: 첫 화면은 한 화면을 꽉 채우고, 통계 화면은 표 안쪽만 스크롤 ──
+    def rule(sel):
+        m = re.search(re.escape(sel) + r"\{([^}]*)\}", html)
+        return m.group(1) if m else ""
+
+    app_rule = rule(".app")
+    check("앱이 화면 높이를 그대로 쓴다(100dvh)", "min-height:100dvh" in html)
+    check("앱·화면이 세로 flex 로 높이를 채운다",
+          "display:flex" in app_rule and "flex-direction:column" in app_rule and
+          "flex-direction:column" in rule(".view"), app_rule)
+    temp_rule = rule("#chartTemp")
+    check("온도 그래프가 남는 세로 공간을 차지(flex:1)", "flex:1 1 auto" in temp_rule, temp_rule)
+    check("온도 그래프에 고정 height 없음",
+          not re.search(r"(^|;|\s)height:\s*\d", temp_rule), temp_rule)
+    hum_rule = rule("#chartHum")
+    check("습도 그래프는 기존 고정 높이 유지",
+          bool(re.search(r"(^|;|\s)height:\s*\d+px", hum_rule)), hum_rule)
+    check("키우는 카드는 온도 그래프 하나뿐",
+          'class="card chartcard grow"' in html and html.count("chartcard grow") == 1)
+    check("버튼·문구가 두 그래프보다 아래",
+          html.rfind('id="chartHum"') < html.rfind('id="btnDetail"') < html.rfind('class="s-foot"'))
+
+    check("통계 표 스크롤 영역", 'id="tableScroll"' in html and 'id="tableWrap"' in html)
+    sc_rule = rule(".tablescroll")
+    check("표 본문만 세로 스크롤",
+          "overflow-y:auto" in sc_rule and "-webkit-overflow-scrolling:touch" in sc_rule, sc_rule)
+    check("표 머리글은 스크롤해도 위에 고정", bool(re.search(r"th\{[^}]*position:sticky", html)))
+    check("통계 화면 하단 버튼 고정(sticky bottom)",
+          'class="gobtn bottombar"' in html and "position:sticky" in rule(".bottombar"))
     check("외부 스크립트 없음(CDN 미사용)", not re.search(r'<script[^>]+src="https?://', html))
 
     man = json.loads(read("manifest.json"))
@@ -115,9 +145,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261130a", ver.get("version") == "20261130a", ver.get("version"))
+    check("version.json = 20261130b", ver.get("version") == "20261130b", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261130a"' in read("sw.js") and 'FALLBACK_VERSION = "20261130a"' in read("pwa.js"))
+          'const VERSION = "20261130b"' in read("sw.js") and 'FALLBACK_VERSION = "20261130b"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
@@ -135,6 +165,12 @@ def check_shell():
           "45 * 60 * 1000" not in app and "function gapLimitFor" in app,
           "그리기가 gapLimitFor(기간) 기준을 쓰는지 확인")
     check("app — 그리기가 기간별 끊김 기준을 쓴다", "segments(ser, gapLimitFor(state.period))" in app)
+    check("app — 표는 14건 제한이 아니라 표 안쪽 스크롤",
+          "slice(-14)" not in app and "var ROW_LIMIT" in app and "function tableRows" in app)
+    check("app — 표 스크롤 안내(data-more)",
+          "function moreBelow" in app and 'wrap.setAttribute("data-more"' in app)
+    check("app — 화면을 오갈 때 그래프를 다시 그린다",
+          app.count("drawChart(\"hum\")") >= 3)
     check("app — 개인 이름 하드코딩 없음", "카일" not in app and "김기춘" not in app)
     check("index.html — 개인 이름 없음", "카일" not in html and "김기춘" not in html)
 

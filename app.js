@@ -1,5 +1,5 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-11-30 · v2026.11.30a)
+   app.js — 우리집 실내온도 (2026-11-30 · v2026.11.30b)
    ---------------------------------------------------------------------
    Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도를 읽어
      ① 첫 화면 — 현재 온도 2개 · 기간 선택 · 온도 그래프 · 습도 그래프
@@ -218,6 +218,27 @@
     };
   }
 
+  /* 최근 측정 표 — 7일은 10분 간격이면 1,000건이 넘는다.
+     한 번에 다 그리지 않고 최신 ROW_LIMIT 건까지만 그린 뒤, 나머지는 그 영역의 스크롤로 본다. */
+  var ROW_LIMIT = 300;
+
+  /* 점 배열 → 표에 그릴 행(최신이 맨 위)과 전체·생략 건수 */
+  function tableRows(points, limit) {
+    var all = (points || []).slice().sort(function (a, b) { return b.ts - a.ts; });
+    var max = (limit === null || limit === undefined) ? ROW_LIMIT : Number(limit);
+    if (!(max > 0)) max = ROW_LIMIT;
+    var shown = Math.min(all.length, max);
+    return { list: all.slice(0, shown), total: all.length, shown: shown, truncated: all.length > max };
+  }
+
+  /* 스크롤 영역 아래쪽에 아직 더 있을 때만 '더 있음' 안내를 켠다 */
+  function moreBelow(scrollTop, clientHeight, scrollHeight) {
+    var t = Number(scrollTop), c = Number(clientHeight), h = Number(scrollHeight);
+    if (scrollTop === null || scrollTop === undefined) return false;
+    if (!isFinite(t) || !isFinite(c) || !isFinite(h)) return false;
+    return (h - c - t) > 2;
+  }
+
   function fmt1(v) {
     if (v === null || v === undefined || !isFinite(v)) return "--";
     return (Math.round(v * 10) / 10).toFixed(1);
@@ -331,6 +352,7 @@
     periodWindow: periodWindow, inWindow: inWindow, series: series, segments: segments,
     gapLimitFor: gapLimitFor,
     scaleFor: scaleFor, ticks: ticks, stats: stats, fmt1: fmt1, nearestIndex: nearestIndex,
+    ROW_LIMIT: ROW_LIMIT, tableRows: tableRows, moreBelow: moreBelow,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
     tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks,
     tipGestureAllowed: tipGestureAllowed
@@ -739,18 +761,26 @@
     setText($("rowCnt"), pts.length ? pts.length + "건" : "");
   }
 
+  /* 표 아래에 더 있으면 그라데이션 안내를 켜고, 바닥까지 내려가면 끈다 */
+  function syncTableHint() {
+    var wrap = $("tableWrap"), sc = $("tableScroll");
+    if (!wrap || !sc) return;
+    wrap.setAttribute("data-more", moreBelow(sc.scrollTop, sc.clientHeight, sc.scrollHeight) ? "1" : "0");
+  }
+
   function renderTable() {
     var body = $("tbody");
     if (!body) return;
     var pts = inWindow(state.points, state.win);
-    var recent = pts.slice(-14).reverse();
-    if (!recent.length) {
+    var res = tableRows(pts);
+    if (!res.list.length) {
       body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--dim)">' +
         "이 기간에는 측정값이 없습니다.</td></tr>";
+      syncTableHint();
       return;
     }
     var showDate = state.period !== "today";
-    body.innerHTML = recent.map(function (p) {
+    var rows = res.list.map(function (p) {
       var q = kstParts(p.ts);
       var t = showDate
         ? pad2(q.m) + "." + pad2(q.d) + " " + pad2(q.hh) + ":" + pad2(q.mm)
@@ -760,6 +790,12 @@
       var hu = p.hum === null || p.hum === undefined ? '<span class="miss">--</span>' : String(Math.round(p.hum));
       return "<tr><td>" + t + "</td><td>" + s + "</td><td>" + wv + "</td><td>" + hu + "</td></tr>";
     }).join("");
+    if (res.truncated) {
+      rows += '<tr class="more"><td colspan="4">최근 ' + res.shown + '건까지 표시 · 이전 ' +
+        (res.total - res.shown) + '건은 생략</td></tr>';
+    }
+    body.innerHTML = rows;
+    syncTableHint();
   }
 
   /* ---------------- 기간 칩 · 날짜 ---------------- */
@@ -790,7 +826,16 @@
     $("viewHome").hidden = view !== "home";
     $("viewDetail").hidden = view !== "detail";
     try { W.scrollTo(0, 0); } catch (e) {}
-    if (view === "detail") renderSummary(), renderTable(), renderChrome();
+    if (view === "detail") {
+      renderSummary(); renderTable(); renderChrome();
+      var sc = $("tableScroll");
+      if (sc) sc.scrollTop = 0;
+      syncTableHint();
+    } else {
+      /* 숨겨진 동안(높이 0)에 그렸을 수 있으니 다시 그린다 — 그래프가 남는 높이를 채운다.
+         아직 기간 창이 없으면(첫 진입) renderAll 이 그린다. */
+      if (state.win) { drawChart("temp"); drawChart("hum"); }
+    }
   }
 
   function routeFromHash() {
@@ -886,7 +931,12 @@
     doc.addEventListener("visibilitychange", function () {
       if (doc.visibilityState === "visible") { pollLatest(); drawChart("temp"); drawChart("hum"); }
     });
-    W.addEventListener("resize", function () { drawChart("temp"); drawChart("hum"); });
+    var tscroll = $("tableScroll");
+    if (tscroll) tscroll.addEventListener("scroll", syncTableHint, { passive: true });
+
+    W.addEventListener("resize", function () {
+      drawChart("temp"); drawChart("hum"); syncTableHint();
+    });
     W.addEventListener("orientationchange", function () {
       setTimeout(function () { drawChart("temp"); drawChart("hum"); }, 250);
     });

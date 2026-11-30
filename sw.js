@@ -5,7 +5,7 @@
    원칙 2: 새 워커는 화면을 가로채지 않고 대기(waiting)한다.
            화면의 [🆕 새 버전 · 지금 업데이트] → SKIP_WAITING 일 때만 넘겨받는다.
    ========================================================= */
-const VERSION = "20261130a";   /* index.html 의 HT_APP_VERSION · version.json 과 같은 값 */
+const VERSION = "20261130b";   /* index.html 의 HT_APP_VERSION · version.json 과 같은 값 */
 
 self.addEventListener("install", function () { /* skipWaiting 하지 않는다 */ });
 

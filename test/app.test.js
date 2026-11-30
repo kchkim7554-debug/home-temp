@@ -223,6 +223,38 @@
     eq("이벤트 없음", A.tipGestureAllowed(null), false);
   }
 
+  console.log("\n[12] 최근 측정 표 · 표 안쪽 스크롤");
+  {
+    var mk = function (n) {
+      var out = [];
+      for (var i = 0; i < n; i++) out.push({ ts: NOW + i * 60000, stand: 22, wall: 23, hum: 44 });
+      return out;
+    };
+    var all = mk(20);
+    var r = A.tableRows(all, 10);
+    eq("최대 행 수만", r.list.length, 10);
+    eq("최신이 맨 위", r.list[0].ts, all[19].ts);
+    eq("그 다음이 두 번째", r.list[1].ts, all[18].ts);
+    eq("전체 건수", r.total, 20);
+    eq("표시 건수", r.shown, 10);
+    eq("생략됨 표시", r.truncated, true);
+    var small = A.tableRows(mk(5), 10);
+    eq("적으면 그대로", [small.list.length, small.truncated], [5, false]);
+    eq("빈 표", A.tableRows([], 10), { list: [], total: 0, shown: 0, truncated: false });
+    eq("들어온 순서와 상관없이 최신순", A.tableRows(mk(4)).list.map(function (p) { return p.ts; }),
+       [NOW + 3 * 60000, NOW + 2 * 60000, NOW + 60000, NOW]);
+    ok("기본 상한은 300건 이상", A.ROW_LIMIT >= 300, A.ROW_LIMIT);
+    eq("기본 상한은 7일치(1,008건)를 덜어 낸다", A.tableRows(mk(1008)).list.length, A.ROW_LIMIT);
+    eq("원본 배열을 건드리지 않음", all[0].ts, NOW);
+
+    eq("스크롤 위 → 더 있음", A.moreBelow(0, 300, 900), true);
+    eq("중간 → 더 있음", A.moreBelow(300, 300, 900), true);
+    eq("맨 아래 → 그라데이션 끔", A.moreBelow(600, 300, 900), false);
+    eq("1px 남으면 끔", A.moreBelow(599, 300, 900), false);
+    eq("스크롤이 없으면 끔", A.moreBelow(0, 500, 500), false);
+    eq("값이 없으면 끔", A.moreBelow(null, 300, 900), false);
+  }
+
   console.log("\n" + (fail ? "✗ 실패 " + fail + "건" : "✓ 전부 통과") + " (" + pass + "개 확인)\n");
   globalThis.__HOME_TEMP_TEST_FAIL = (globalThis.__HOME_TEMP_TEST_FAIL || 0) + fail;
 })();

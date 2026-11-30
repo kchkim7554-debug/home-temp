@@ -37,12 +37,17 @@
 html,body{margin:0;padding:0}
 body{
   background:linear-gradient(180deg,#f0fdf9 0%,var(--bg) 42%,#d7f3ea 100%);
-  min-height:100vh;color:var(--ink);
+  min-height:100vh;min-height:100dvh;color:var(--ink);
+  display:flex;flex-direction:column;
   font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;
   padding:0 0 calc(10px + env(safe-area-inset-bottom));
 }
-.app{max-width:430px;margin:0 auto;padding:0 12px 4px}
+/* 앱 전체가 화면 높이를 그대로 쓴다 — 첫 화면은 온도 그래프가 남는 세로 공간을 차지하고,
+   통계 화면은 표 본문만 그 안에서 스크롤된다. 100dvh 를 모르는 브라우저는 100vh. */
+.app{flex:1 1 auto;width:100%;max-width:430px;margin:0 auto;padding:0 12px 4px;
+  display:flex;flex-direction:column;min-height:0}
+.view{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 body.pwa-bar .app{padding-bottom:74px}
 .view[hidden]{display:none}
 
@@ -111,7 +116,9 @@ body.pwa-bar .app{padding-bottom:74px}
   font-variant-numeric:tabular-nums}
 
 /* ── 그래프 ────────────────────────────── */
-.chartcard{padding:8px 8px 5px;margin-bottom:8px}
+.chartcard{padding:8px 8px 5px;margin-bottom:8px;display:flex;flex-direction:column}
+.chartcard .chart{flex:1 1 auto;min-height:0}
+.chartcard.grow{flex:1 1 auto;min-height:0}
 .legend{display:flex;align-items:center;gap:9px;font-size:10.5px;color:var(--muted);padding:0 4px 3px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .legend i{width:12px;height:2.5px;border-radius:2px;display:inline-block}
@@ -154,18 +161,30 @@ body.pwa-bar .app{padding-bottom:74px}
 .sumhead2{display:grid;grid-template-columns:66px 1fr 1fr 1fr;gap:4px;font-size:9px;color:var(--dim);
   text-align:right;margin-bottom:2px}
 .sumhead2 .k{text-align:left}
-.tablecard{padding:9px 4px 4px}
+/* 최근 측정 — 카드가 남은 높이를 채우고, 표 본문만 그 안에서 세로 스크롤된다.
+   머리글(th)은 스크롤해도 위에 붙어 있고, 아래에 더 있으면 흰 그라데이션으로 알린다. */
+.tablecard{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:9px 4px 0}
 .thead{display:flex;align-items:center;justify-content:space-between;padding:0 8px 5px}
+.tablewrap{position:relative;display:flex;flex:1 1 auto;min-height:74px}
+.tablescroll{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;border-radius:0 0 11px 11px}
+.tablewrap[data-more="1"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;
+  background:linear-gradient(to top,#fff 20%,rgba(255,255,255,0));pointer-events:none;
+  border-radius:0 0 11px 11px}
 .thead h2{font-size:11.5px;margin:0;font-weight:800;color:var(--ink2)}
 .thead .cnt{font-size:9.5px;color:var(--dim)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-th{font-size:9.5px;color:var(--dim);font-weight:700;text-align:right;padding:3px 8px;border-bottom:1px solid var(--line)}
+th{font-size:9.5px;color:var(--dim);font-weight:700;text-align:right;padding:3px 8px;border-bottom:1px solid var(--line);
+  position:sticky;top:0;z-index:2;background:var(--card)}
 th:first-child{text-align:left}
 td{font-size:11px;padding:5px 8px;text-align:right;border-bottom:1px solid var(--line2);color:var(--ink)}
 td:first-child{text-align:left;color:var(--muted)}
 tr:last-child td{border-bottom:0}
 td .miss{color:var(--dim)}
+tr.more td{text-align:center;color:var(--dim);font-size:9.5px;padding:7px 8px;border-bottom:0}
 .s-foot{text-align:center;font-size:9px;color:#93aeb9;padding:7px 0 3px}
+/* 통계 화면 하단 버튼 — 화면 맨 아래에 붙어 따라온다 */
+.bottombar{position:sticky;bottom:calc(2px + env(safe-area-inset-bottom));z-index:6}
 
 /* ── 설치 안내 시트 ─────────────────────── */
 .sheet{position:fixed;inset:0;background:rgba(13,46,82,.45);display:none;z-index:40;align-items:flex-end}
@@ -191,11 +210,12 @@ td .miss{color:var(--dim)}
 .pwap-x{border:0;background:transparent;color:var(--dim);font-size:13px;padding:2px;cursor:pointer}
 .pwaset{display:none}
 
-/* 그래프 높이 — 여유 있는 화면 기준 */
-#chartTemp{height:190px}
-#chartHum{height:136px}
+/* 그래프 높이 — 온도 그래프는 남는 세로 공간을 모두 차지하고(flex:1),
+   습도 그래프는 제 크기 그대로 두어 버튼·문구와 함께 아래로 내려간다. */
+#chartTemp{flex:1 1 auto;min-height:150px}
+#chartHum{height:136px;flex:none}
 @media (max-height:800px){
-  #chartTemp{height:148px}
+  #chartTemp{min-height:120px}
   #chartHum{height:104px}
   .top{margin-bottom:8px;padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:8px}
   .temp{font-size:28px}
@@ -203,7 +223,7 @@ td .miss{color:var(--dim)}
   .gobtn{padding:10px 14px}
 }
 @media (max-height:750px){
-  #chartTemp{height:124px}
+  #chartTemp{min-height:108px}
   #chartHum{height:88px}
   .temp{font-size:26px}
   .card{padding:8px 10px}
@@ -260,7 +280,7 @@ td .miss{color:var(--dim)}
       </div>
     </div>
 
-    <div class="card chartcard">
+    <div class="card chartcard grow">
       <div class="legend">
         <span><i style="background:var(--stand)"></i>거실</span>
         <span><i style="background:var(--wall)"></i>정호 방</span>
@@ -328,13 +348,17 @@ td .miss{color:var(--dim)}
 
     <div class="card tablecard">
       <div class="thead"><h2>최근 측정</h2><span class="cnt" id="rowCnt"></span></div>
-      <table>
-        <thead><tr><th>시각</th><th>거실 °C</th><th>정호 방 °C</th><th>습도 %</th></tr></thead>
-        <tbody id="tbody"><tr><td colspan="4" style="text-align:center;color:var(--dim)">불러오는 중…</td></tr></tbody>
-      </table>
+      <div class="tablewrap" id="tableWrap" data-more="0">
+        <div class="tablescroll" id="tableScroll">
+          <table>
+            <thead><tr><th>시각</th><th>거실 °C</th><th>정호 방 °C</th><th>습도 %</th></tr></thead>
+            <tbody id="tbody"><tr><td colspan="4" style="text-align:center;color:var(--dim)">불러오는 중…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
-    <button class="gobtn" id="btnHome" data-go="home">
+    <button class="gobtn bottombar" id="btnHome" data-go="home">
       <span class="ib">🏠</span><span>실내온도 화면으로</span><span class="ch">‹</span>
     </button>
     <div class="s-foot">10분마다 자동 수집 · LG ThinQ Connect</div>
@@ -349,7 +373,7 @@ td .miss{color:var(--dim)}
   </div>
 </div>
 
-<script>window.HT_APP_VERSION = "20261130a";</script>
+<script>window.HT_APP_VERSION = "20261130b";</script>
 <script src="app.js"></script>
 <script src="pwa.js"></script>
 </body>
