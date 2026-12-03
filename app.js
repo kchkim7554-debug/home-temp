@@ -773,7 +773,7 @@
     var svg = cfg.svg;
     var w = Math.max(280, Math.round(cfg.host.clientWidth || 360));
     var h = Math.round(cfg.host.clientHeight || (name === "hum" ? 96 : name === "pm" ? 100 : 140));
-    var padL = 27, padR = 7, padT = 9, padB = 16;
+    var padL = 27, padR = 7, padT = 9, padB = 24;
     var iw = w - padL - padR, ih = h - padT - padB;
 
     svg.setAttribute("viewBox", "0 0 " + w + " " + h);

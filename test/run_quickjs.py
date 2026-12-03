@@ -107,7 +107,7 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261204a", 'HT_APP_VERSION = "20261204a"' in html)
+    check("HT_APP_VERSION = 20261204b", 'HT_APP_VERSION = "20261204b"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -129,6 +129,12 @@ def check_shell():
     check("앱·화면이 세로 flex 로 높이를 채운다",
           "display:flex" in app_rule and "flex-direction:column" in app_rule and
           "flex-direction:column" in rule(".view"), app_rule)
+    check("첫 화면 그래프 카드가 줄어들지 않는다(눈금이 다음 카드를 침범하지 않게)",
+          "flex:0 0 auto" in rule(".chartcard") and "flex:1 0 auto" in rule(".chartcard.grow"),
+          rule(".chartcard"))
+    chk_padb = re.search(r"padB = (\d+)", read("app.js"))
+    check("그래프 아래 여백으로 세로 눈금과 시간 눈금을 떼어 놓는다",
+          bool(chk_padb) and int(chk_padb.group(1)) >= 20, chk_padb.group(0) if chk_padb else "")
     temp_rule = rule("#chartTemp")
     check("온도 그래프가 남는 세로 공간을 차지(flex:1)", "flex:1 1 auto" in temp_rule, temp_rule)
     check("온도 그래프에 고정 height 없음",
@@ -162,9 +168,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261204a", ver.get("version") == "20261204a", ver.get("version"))
+    check("version.json = 20261204b", ver.get("version") == "20261204b", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261204a"' in read("sw.js") and 'FALLBACK_VERSION = "20261204a"' in read("pwa.js"))
+          'const VERSION = "20261204b"' in read("sw.js") and 'FALLBACK_VERSION = "20261204b"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)

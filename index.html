@@ -123,9 +123,11 @@ body.pwa-bar .app{padding-bottom:74px}
   font-variant-numeric:tabular-nums}
 
 /* ── 그래프 ────────────────────────────── */
-.chartcard{padding:8px 8px 5px;margin-bottom:8px;display:flex;flex-direction:column}
+.chartcard{padding:8px 8px 5px;margin-bottom:8px;display:flex;flex-direction:column;flex:0 0 auto}
 .chartcard .chart{flex:1 1 auto;min-height:0}
-.chartcard.grow{flex:1 1 auto;min-height:0}
+/* grow 카드는 남는 세로 공간이 있으면 그만큼 커지지만, 모자랄 때 줄어들지는 않는다.
+   줄어들면 카드 상자가 그래프(눈금) 높이보다 작아져 눈금이 다음 카드를 침범한다. */
+.chartcard.grow{flex:1 0 auto}
 .legend{display:flex;align-items:center;gap:9px;font-size:10.5px;color:var(--muted);padding:0 4px 3px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .legend i{width:12px;height:2.5px;border-radius:2px;display:inline-block}
@@ -250,6 +252,8 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
 #chartTemp{flex:1 1 auto;min-height:150px}
 #chartHum{height:136px;flex:none}
 #chartPM{height:104px;flex:none}
+/* 첫 화면은 카드가 제 높이를 지키고, 화면이 짧으면 페이지가 자연스럽게 스크롤된다. */
+#viewHome{flex:1 0 auto}
 @media (max-height:800px){
   #chartTemp{min-height:120px}
   #chartHum{height:104px}
@@ -442,7 +446,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
   </div>
 </div>
 
-<script>window.HT_APP_VERSION = "20261204a";</script>
+<script>window.HT_APP_VERSION = "20261204b";</script>
 <script src="app.js"></script>
 <script src="pwa.js"></script>
 </body>
