@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>QA · 390×844 미리보기</title>
+<style>
+  html,body{margin:0;padding:0;background:#0d2e52}
+  #f{display:block;width:390px;height:844px;border:0;background:#e6faf5}
+</style>
+</head>
+<body>
+<iframe id="f" src="index.html" title="미리보기"></iframe>
+<script>
+(function () {
+  var q = String(location.search || "").replace(/^\?/, "");
+  var m = /(?:^|&)u=([^&]*)/.exec(q);
+  var u = m ? decodeURIComponent(m[1]) : "home";
+  document.getElementById("f").src = u === "home" ? "index.html" : "index.html#/" + u;
+})();
+</script>
+</body>
+</html>
