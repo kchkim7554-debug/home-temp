@@ -88,6 +88,13 @@ def check_shell():
     check("뒤로가기 버튼", 'id="btnBack"' in html)
     check("습도 요약 행", 'id="sumHum"' in html)
     check("표 4열(습도 포함)", "<th>습도 %</th>" in html)
+    check("거실 미세먼지 자리", 'id="standAir"' in html and "미세먼지" in html)
+    check("미세먼지 그래프 카드", 'id="svgPM"' in html and 'id="chartPM"' in html
+          and "PM2.5" in html and "PM1.0" in html)
+    check("미세먼지 툴팁 요소", 'id="tipPM"' in html)
+    check("PM2.5 요약 행", 'id="sumPM"' in html and "거실 PM2.5" in html)
+    check("표에 PM10·PM2.5 열", "<th>PM10</th>" in html and "<th>PM2.5</th>" in html)
+    check("미세먼지 그래프 높이 고정", bool(re.search(r"#chartPM\{[^}]*height:\s*\d+px", html)))
     check("민트 배경", "--bg:#e6faf5" in html and "--mintsoft" in html)
     check("요약(최저·최고·평균)", "최저" in html and "최고" in html and "평균" in html)
     check("최근 측정 표", 'id="tbody"' in html and "최근 측정" in html)
@@ -100,7 +107,7 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261130c", 'HT_APP_VERSION = "20261130c"' in html)
+    check("HT_APP_VERSION = 20261204a", 'HT_APP_VERSION = "20261204a"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -155,9 +162,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261130c", ver.get("version") == "20261130c", ver.get("version"))
+    check("version.json = 20261204a", ver.get("version") == "20261204a", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261130c"' in read("sw.js") and 'FALLBACK_VERSION = "20261130c"' in read("pwa.js"))
+          'const VERSION = "20261204a"' in read("sw.js") and 'FALLBACK_VERSION = "20261204a"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
@@ -171,6 +178,14 @@ def check_shell():
     check("app — latest 읽기", 'getJSON("latest")' in app)
     check("app — 툴팁 두 방 온도", "tipHTML" in app and "정호 방" in app)
     check("app — 습도 툴팁", "tipHumHTML" in app and "거실 습도" in app)
+    check("app — 미세먼지 파싱(pm10·pm25·pm1·air_level)",
+          all(k in app for k in ("rec.stand.pm10", "rec.stand.pm25", "rec.stand.pm1", "air_level")))
+    check("app — 미세먼지 3선 그래프",
+          'room: "pm10"' in app and 'room: "pm25"' in app and 'room: "pm1"' in app)
+    check("app — 청정도·미세먼지 표시 함수",
+          "function airLabel" in app and "function pmText" in app and "function tipPMHTML" in app)
+    check("app — 미세먼지 그래프도 다시 그린다",
+          app.count("drawChart(\"pm\")") >= 3)
     check("app — 선 끊김 기준이 수집 지연을 잇도록 넓어짐(45분 기준 아님)",
           "45 * 60 * 1000" not in app and "function gapLimitFor" in app,
           "그리기가 gapLimitFor(기간) 기준을 쓰는지 확인")
@@ -215,6 +230,12 @@ def check_shell():
     check("워크플로 collect.py 실행", "scripts/collect.py" in wf)
     check("워크플로 selftest", "--selftest" in wf)
     check("워크플로에 PAT 평문 없음", "thinqpat_" not in wf)
+    collector = read("scripts/collect.py")
+    check("수집기 — 미세먼지·청정도 파싱",
+          "def parse_air" in collector and '"PM10"' in collector and '"PM2"' in collector
+          and '"PM1"' in collector and "totalPollutionLevel" in collector)
+    check("수집기 — INVALID·더미값 제외",
+          '"INVALID"' in collector and "require_level" in collector)
     check("저장소 어디에도 PAT 평문 없음",
           not any("thinqpat_" in read(p) for p in ("app.js", "index.html", "pwa.js", "sw.js",
                                                    "scripts/collect.py", "README.md")))
@@ -222,7 +243,7 @@ def check_shell():
     r = subprocess.run([sys.executable, "scripts/collect.py", "--selftest"],
                        cwd=ROOT, capture_output=True, text=True)
     lines = [ln for ln in r.stdout.splitlines() if ln.strip().startswith(("✓", "✗"))]
-    check("collect.py 자체 검사 %d항목 통과" % len(lines), r.returncode == 0 and len(lines) >= 14,
+    check("collect.py 자체 검사 %d항목 통과" % len(lines), r.returncode == 0 and len(lines) >= 22,
           r.stdout[-300:] + r.stderr[-200:])
 
 

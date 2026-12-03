@@ -1,8 +1,8 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-11-30 · v2026.11.30c)
+   app.js — 우리집 실내온도 (2026-12-04 · v2026.12.04a)
    ---------------------------------------------------------------------
-   Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도를 읽어
-     ① 첫 화면 — 현재 온도 2개 · 기간 선택 · 온도 그래프 · 습도 그래프
+   Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도·미세먼지를 읽어
+     ① 첫 화면 — 현재 온도 2개 · 거실 미세먼지 · 기간 선택 · 온도/습도/미세먼지 그래프
      ② 통계 화면 — 선택 기간 최저·최고·평균 · 월별 측정 기록 리스트
         (한 달을 누르면 그 달의 일자·시간별 전체 기록을 건수 제한 없이)
    로 보여 준다. 그래프는 외부 라이브러리 없이 SVG 로 직접 그린다.
@@ -91,7 +91,11 @@
           kst: rec.kst || (day + " " + k.slice(0, 2) + ":" + k.slice(2)),
           stand: numOrNull(rec.stand && rec.stand.temp),
           hum: numOrNull(rec.stand && rec.stand.humidity),
-          wall: numOrNull(rec.wall && rec.wall.temp)
+          wall: numOrNull(rec.wall && rec.wall.temp),
+          pm10: numOrNull(rec.stand && rec.stand.pm10),
+          pm25: numOrNull(rec.stand && rec.stand.pm25),
+          pm1: numOrNull(rec.stand && rec.stand.pm1),
+          lvl: (rec.stand && typeof rec.stand.air_level === "string") ? rec.stand.air_level : null
         });
       }
     });
@@ -115,11 +119,19 @@
           if (prev.stand === null && p.stand !== null) prev.stand = p.stand;
           if (prev.wall === null && p.wall !== null) prev.wall = p.wall;
           if (prev.hum === null && p.hum !== null) prev.hum = p.hum;
+          if (prev.pm10 === null && p.pm10 !== null) prev.pm10 = p.pm10;
+          if (prev.pm25 === null && p.pm25 !== null) prev.pm25 = p.pm25;
+          if (prev.pm1 === null && p.pm1 !== null) prev.pm1 = p.pm1;
+          if (prev.lvl === null && p.lvl !== null) prev.lvl = p.lvl;
         }
         return;
       }
       seen[k] = out.length + 1;
-      out.push({ ts: p.ts, kst: p.kst, stand: p.stand, hum: p.hum, wall: p.wall });
+      out.push({ ts: p.ts, kst: p.kst, stand: p.stand, hum: p.hum, wall: p.wall,
+        pm10: p.pm10 === undefined ? null : p.pm10,
+        pm25: p.pm25 === undefined ? null : p.pm25,
+        pm1: p.pm1 === undefined ? null : p.pm1,
+        lvl: p.lvl === undefined ? null : p.lvl });
     });
     return out;
   }
@@ -378,6 +390,49 @@
       '<div><b style="color:#10a394">거실 습도</b> ' + v + "</div>";
   }
 
+  /* 청정도 — ThinQ totalPollutionLevel 을 한국어로. 모르는 값·INVALID 는 빈 문자열. */
+  var AIR_LABELS = {
+    GOOD: "좋음", NORMAL: "보통", MODERATE: "보통",
+    BAD: "나쁨", VERY_BAD: "매우 나쁨", VERYBAD: "매우 나쁨",
+    "1": "좋음", "2": "보통", "3": "나쁨", "4": "매우 나쁨"
+  };
+
+  function airLabel(level) {
+    if (level === null || level === undefined) return "";
+    var raw = String(level).trim();
+    if (!raw || raw.toUpperCase() === "INVALID") return "";
+    return AIR_LABELS[raw.toUpperCase()] || raw;
+  }
+
+  /* 미세먼지 한 줄 — "미세먼지 좋음 · PM10 8 · PM2.5 8 · PM1 8" (없는 값은 생략) */
+  function pmText(pt) {
+    if (!pt) return "";
+    var parts = [];
+    var lvl = airLabel(pt.lvl);
+    if (lvl) parts.push("미세먼지 " + lvl);
+    if (pt.pm10 !== null && pt.pm10 !== undefined) parts.push("PM10 " + Math.round(pt.pm10));
+    if (pt.pm25 !== null && pt.pm25 !== undefined) parts.push("PM2.5 " + Math.round(pt.pm25));
+    if (pt.pm1 !== null && pt.pm1 !== undefined) parts.push("PM1 " + Math.round(pt.pm1));
+    return parts.join(" · ");
+  }
+
+  /* 툴팁 — 거실 미세먼지 3종 + 청정도 */
+  function tipPMHTML(pt) {
+    var p = kstParts(pt.ts);
+    var t = p.y + "." + pad2(p.m) + "." + pad2(p.d) + " " + pad2(p.hh) + ":" + pad2(p.mm);
+    var lines = ['<div class="t">' + t + "</div>"];
+    var lvl = airLabel(pt.lvl);
+    if (lvl) lines.push('<div><b style="color:#12b886">청정도</b> ' + lvl + "</div>");
+    [["PM10", pt.pm10, "#6f7bd6"], ["PM2.5", pt.pm25, "#d5578f"], ["PM1.0", pt.pm1, "#c98a13"]]
+      .forEach(function (row) {
+        if (row[1] === null || row[1] === undefined) return;
+        lines.push('<div><b style="color:' + row[2] + '">' + row[0] + "</b> " +
+          Math.round(row[1]) + "</div>");
+      });
+    if (lines.length === 1) lines.push('<div style="color:#8aa4b1">미세먼지 측정값 없음</div>');
+    return lines.join("");
+  }
+
   /* 그래프 툴팁은 한 손가락일 때만 — 두 손가락 이상(핀치 줌)은 브라우저에 그대로 맡긴다.
      터치 이벤트는 touches 개수로, 포인터 이벤트는 isPrimary 로 판단한다. */
   function tipGestureAllowed(ev) {
@@ -433,7 +488,8 @@
     weekdayKo: weekdayKo, comma: comma, tableRows: tableRows, groupByDay: groupByDay,
     moreBelow: moreBelow,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
-    tipHTML: tipHTML, tipHumHTML: tipHumHTML, linePath: linePath, xTicks: xTicks,
+    tipHTML: tipHTML, tipHumHTML: tipHumHTML, tipPMHTML: tipPMHTML, airLabel: airLabel,
+    pmText: pmText, linePath: linePath, xTicks: xTicks,
     tipGestureAllowed: tipGestureAllowed
   };
   try { W.__homeTempTest = API; } catch (e) {}
@@ -447,7 +503,8 @@
   var $ = function (id) { return doc.getElementById(id); };
   var NS = "http://www.w3.org/2000/svg";
 
-  var COLORS = { stand: "#0e86c9", wall: "#ef7d1a", hum: "#10a394" };
+  var COLORS = { stand: "#0e86c9", wall: "#ef7d1a", hum: "#10a394",
+    pm10: "#6f7bd6", pm25: "#d5578f", pm1: "#c98a13" };
 
   var state = {
     period: "today",
@@ -600,7 +657,11 @@
         ts: Number(l.ts), kst: l.kst || "",
         stand: numOrNull(l.stand && l.stand.temp),
         hum: numOrNull(l.stand && l.stand.humidity),
-        wall: numOrNull(l.wall && l.wall.temp)
+        wall: numOrNull(l.wall && l.wall.temp),
+        pm10: numOrNull(l.stand && l.stand.pm10),
+        pm25: numOrNull(l.stand && l.stand.pm25),
+        pm1: numOrNull(l.stand && l.stand.pm1),
+        lvl: (l.stand && typeof l.stand.air_level === "string") ? l.stand.air_level : null
       };
     }
     var pts = state.points;
@@ -621,6 +682,14 @@
       wallEl.className = "temp" + (p.wall === null ? " na" : "");
       setText($("standHum"), p.hum === null || p.hum === undefined ? "습도 --%" : "습도 " + Math.round(p.hum) + "%");
       setText($("wallHum"), p.wall === null ? "측정값 없음" : "습도 센서 없음");
+
+      /* 거실 미세먼지 — 값이 있는 항목만 한 줄로. 없으면 자리를 차지하지 않는다. */
+      var airEl = $("standAir");
+      if (airEl) {
+        var air = pmText(p);
+        airEl.textContent = air;
+        airEl.hidden = !air;
+      }
       setText($("lastMeas"), p.kst || "");
       setText($("lastAgo"), " · " + relTime(p.ts, now));
 
@@ -637,6 +706,8 @@
       wallEl.className = "temp na";
       setText($("standHum"), "습도 --%");
       setText($("wallHum"), "측정값 없음");
+      var airNone = $("standAir");
+      if (airNone) { airNone.textContent = ""; airNone.hidden = true; }
       setText($("lastMeas"), "--");
       setText($("lastAgo"), "");
       $("liveBadge").className = "badge none";
@@ -667,6 +738,16 @@
         empty: $("emptyHum"), note: null, rangeLbl: $("rangeHum"),
         lines: [{ room: "hum", color: COLORS.hum, grad: "ghh" }],
         minSpan: 10, unit: "%", tipFn: tipHumHTML, dec: 0
+      },
+      pm: {
+        svg: $("svgPM"), host: $("chartPM"), tip: $("tipPM"),
+        empty: $("emptyPM"), note: null, rangeLbl: $("rangePM"),
+        lines: [
+          { room: "pm10", color: COLORS.pm10, grad: "gp10" },
+          { room: "pm25", color: COLORS.pm25, grad: "gp25" },
+          { room: "pm1", color: COLORS.pm1, grad: "gp1" }
+        ],
+        minSpan: 10, unit: "㎍/㎥", tipFn: tipPMHTML, dec: 0
       }
     }[name];
 
@@ -674,7 +755,7 @@
 
     var svg = cfg.svg;
     var w = Math.max(280, Math.round(cfg.host.clientWidth || 360));
-    var h = Math.round(cfg.host.clientHeight || (name === "hum" ? 96 : 140));
+    var h = Math.round(cfg.host.clientHeight || (name === "hum" ? 96 : name === "pm" ? 100 : 140));
     var padL = 27, padR = 7, padT = 9, padB = 16;
     var iw = w - padL - padR, ih = h - padT - padB;
 
@@ -879,14 +960,15 @@
   function hideTip(name) {
     var c = state.charts[name];
     if (c && c.layer) c.layer.setAttribute("opacity", "0");
-    var tip = $("tip" + (name === "hum" ? "Hum" : "Temp"));
+    var tip = $({ temp: "tipTemp", hum: "tipHum", pm: "tipPM" }[name] || ("tip" + name));
     if (tip) tip.classList.remove("on");
   }
 
   /* ---------------- 요약 · 표 (통계 화면) ---------------- */
   function renderSummary() {
     var pts = inWindow(state.points, state.win);
-    [["sumStand", "stand", 1], ["sumWall", "wall", 1], ["sumHum", "hum", 0]].forEach(function (pair) {
+    [["sumStand", "stand", 1], ["sumWall", "wall", 1], ["sumHum", "hum", 0], ["sumPM", "pm25", 0]]
+      .forEach(function (pair) {
       var row = $(pair[0]);
       if (!row) return;
       var st = stats(series(pts, pair[1]));
@@ -954,7 +1036,7 @@
       : (pending ? "불러오는 중…" : "이 달에는 측정값이 없습니다."));
 
     if (!pts.length) {
-      body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--dim)">' +
+      body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--dim)">' +
         (pending ? "불러오는 중…" : "이 달에는 측정값이 없습니다.") + "</td></tr>";
       syncTableHint();
       return;
@@ -962,7 +1044,7 @@
 
     body.innerHTML = groupByDay(pts).map(function (g) {
       var q = kstParts(dayStart(g.day));
-      var sep = '<tr class="daysep"><td colspan="4">' + pad2(q.m) + "." + pad2(q.d) +
+      var sep = '<tr class="daysep"><td colspan="6">' + pad2(q.m) + "." + pad2(q.d) +
         " (" + weekdayKo(g.day) + ")" + (g.day === today ? " · 오늘" : "") +
         '<span class="c">' + comma(g.list.length) + "건</span></td></tr>";
       return sep + g.list.map(function (p) {
@@ -970,8 +1052,10 @@
         var s = p.stand === null ? '<span class="miss">--</span>' : fmt1(p.stand);
         var wv = p.wall === null ? '<span class="miss">--</span>' : fmt1(p.wall);
         var hu = p.hum === null || p.hum === undefined ? '<span class="miss">--</span>' : String(Math.round(p.hum));
+        var p10 = p.pm10 === null || p.pm10 === undefined ? '<span class="miss">--</span>' : String(Math.round(p.pm10));
+        var p25 = p.pm25 === null || p.pm25 === undefined ? '<span class="miss">--</span>' : String(Math.round(p.pm25));
         return "<tr><td>" + pad2(t.hh) + ":" + pad2(t.mm) + "</td><td>" + s + "</td><td>" + wv +
-          "</td><td>" + hu + "</td></tr>";
+          "</td><td>" + hu + "</td><td>" + p10 + "</td><td>" + p25 + "</td></tr>";
       }).join("");
     }).join("");
     syncTableHint();
@@ -1041,7 +1125,7 @@
     } else {
       /* 숨겨진 동안(높이 0)에 그렸을 수 있으니 다시 그린다 — 그래프가 남는 높이를 채운다.
          아직 기간 창이 없으면(첫 진입) renderAll 이 그린다. */
-      if (state.win) { drawChart("temp"); drawChart("hum"); }
+      if (state.win) { drawChart("temp"); drawChart("hum"); drawChart("pm"); }
     }
   }
 
@@ -1087,6 +1171,7 @@
     renderNow();
     drawChart("temp");
     drawChart("hum");
+    drawChart("pm");
     renderSummary();
     if (state.monthOpen) renderMonthTable(); else renderMonths();
     if (isError) setText($("subLine"), "불러오지 못했습니다 — 🔄 새로고침을 눌러 주세요.");
@@ -1096,6 +1181,7 @@
   function reloadAll() {
     hideTip("temp");
     hideTip("hum");
+    hideTip("pm");
     return load(true).then(loadMonths);
   }
 
@@ -1159,7 +1245,7 @@
 
     W.addEventListener("hashchange", routeFromHash);
     doc.addEventListener("visibilitychange", function () {
-      if (doc.visibilityState === "visible") { pollLatest(); drawChart("temp"); drawChart("hum"); }
+      if (doc.visibilityState === "visible") { pollLatest(); drawChart("temp"); drawChart("hum"); drawChart("pm"); }
     });
     var tscroll = $("tableScroll");
     if (tscroll) tscroll.addEventListener("scroll", syncTableHint, { passive: true });
@@ -1167,10 +1253,10 @@
     if (mscroll) mscroll.addEventListener("scroll", syncTableHint, { passive: true });
 
     W.addEventListener("resize", function () {
-      drawChart("temp"); drawChart("hum"); syncTableHint();
+      drawChart("temp"); drawChart("hum"); drawChart("pm"); syncTableHint();
     });
     W.addEventListener("orientationchange", function () {
-      setTimeout(function () { drawChart("temp"); drawChart("hum"); }, 250);
+      setTimeout(function () { drawChart("temp"); drawChart("hum"); drawChart("pm"); }, 250);
     });
 
     W.setInterval(pollLatest, 60 * 1000);

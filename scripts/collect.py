@@ -5,8 +5,14 @@
 LG ThinQ Connect API 로 집 에어컨 2대의 실내온도를 읽어
 Firebase RTDB(`/board/home_temp/`)에 저장한다.
 
-  logs/{YYYY-MM-DD}/{HHMM}  ← { ts, kst, stand: {temp, humidity}, wall: {temp} }
+  logs/{YYYY-MM-DD}/{HHMM}  ← { ts, kst,
+                                  stand: {temp, humidity, pm10, pm25, pm1, air_level},
+                                  wall:  {temp, pm10, pm25, pm1, air_level} }
   latest                    ← 마지막 측정값 (같은 형식)
+
+미세먼지(PM10·PM2.5·PM1)와 청정도(totalPollutionLevel)는 airQualitySensor 에서 읽는다.
+정호 방 벽걸이 에어컨은 꺼져 있을 때 totalPollutionLevel="INVALID" 와 고정 더미값(8)을
+보내므로, 그때는 미세먼지를 저장하지 않고 온도만 남긴다.
 
 환경변수
   THINQ_PAT   LG ThinQ 개인 액세스 토큰 (GitHub Actions Secret 으로만 넣는다)
@@ -112,18 +118,49 @@ def fetch_state(kind, pat, retries=3):
     return None
 
 
+def parse_air(aqs, require_level=False):
+    """airQualitySensor → { pm10, pm25, pm1, air_level } — 유효한 값만.
+
+    ThinQ 는 꺼진 기기에 totalPollutionLevel="INVALID" 와 더미 미세먼지값(8)을 함께
+    보낸다. 그런 값은 측정값이 아니므로 버린다. require_level 이면 totalPollutionLevel
+    이 실제 값일 때만(정호 방처럼 꺼져 있는 시간이 긴 기기) 미세먼지를 인정한다.
+    """
+    if not isinstance(aqs, dict):
+        return {}
+    level = aqs.get("totalPollutionLevel")
+    if isinstance(level, str):
+        level = level.strip()
+    if level == "INVALID":
+        return {}
+    if require_level and not level:
+        return {}
+    out = {}
+    for src, field in (("PM10", "pm10"), ("PM2", "pm25"), ("PM1", "pm1")):
+        value = num(aqs.get(src))
+        if value is not None:
+            out[field] = value
+    if isinstance(level, str) and level:
+        out["air_level"] = level
+    return out
+
+
 def parse_state(kind, state):
-    """ThinQ 응답 → { temp, humidity } (해당 없는 값은 빠진다)."""
+    """ThinQ 응답 → { temp, humidity, pm10, pm25, pm1, air_level } (해당 없는 값은 빠진다)."""
     if not isinstance(state, dict):
         return None
     temp = num(((state.get("temperature") or {}).get("currentTemperature")))
     out = {}
     if temp is not None:
         out["temp"] = temp
+    aqs = state.get("airQualitySensor") or {}
     if kind == "stand":
-        humidity = num((state.get("airQualitySensor") or {}).get("humidity"))
+        humidity = num(aqs.get("humidity"))
         if humidity is not None:
             out["humidity"] = humidity
+        out.update(parse_air(aqs))
+    else:
+        # 정호 방 — 꺼져 있으면 INVALID·더미값이 오므로 실제 측정일 때만 저장한다
+        out.update(parse_air(aqs, require_level=True))
     return out or None
 
 
@@ -176,11 +213,14 @@ def selftest():
             print("  ✗ " + name + (("  → " + str(extra)) if extra else ""))
 
     now = datetime(2026, 11, 29, 6, 40, tzinfo=timezone.utc)   # KST 15:40
-    rec = build_record(now, {"temp": 22.0, "humidity": 52.0}, {"temp": 23.5})
+    rec = build_record(now, {"temp": 22.0, "humidity": 52.0, "pm10": 12.0, "pm25": 8.0,
+                             "pm1": 5.0, "air_level": "GOOD"}, {"temp": 23.5})
     ok("kst 표기", rec["kst"] == "2026-11-29 15:40", rec["kst"])
     ok("ts 는 epoch ms", rec["ts"] == int(now.timestamp() * 1000))
     ok("방 2개 구조", rec["stand"]["temp"] == 22.0 and rec["wall"]["temp"] == 23.5)
     ok("습도는 거실만", "humidity" in rec["stand"] and "humidity" not in rec["wall"])
+    ok("미세먼지·청정도가 기록에 들어간다", rec["stand"]["pm10"] == 12.0 and rec["stand"]["pm25"] == 8.0
+       and rec["stand"]["pm1"] == 5.0 and rec["stand"]["air_level"] == "GOOD", rec["stand"])
 
     key, latest = record_paths(now)
     ok("로그 경로 KST 날짜", key == "logs/2026-11-29/1540", key)
@@ -200,6 +240,38 @@ def selftest():
     ok("정호 방은 온도만", wl == {"temp": 24.0}, wl)
     ok("빈 상태→None", parse_state("wall", {}) is None)
     ok("이상 상태→None", parse_state("wall", "nope") is None)
+
+    # ── 미세먼지 (거실은 상시 측정) ──
+    stand_full = parse_state("stand", {
+        "temperature": {"currentTemperature": 24},
+        "airQualitySensor": {
+            "humidity": 48, "PM10": 12, "PM2": 8, "PM1": 5,
+            "totalPollutionLevel": "GOOD", "monitoringEnabled": "ALWAYS",
+        },
+    })
+    ok("거실 미세먼지 파싱", stand_full == {"temp": 24.0, "humidity": 48.0, "pm10": 12.0,
+                                       "pm25": 8.0, "pm1": 5.0, "air_level": "GOOD"}, stand_full)
+    ok("미세먼지 숫자 문자열도 읽는다", parse_air({"PM10": "31", "PM2": "17.5", "PM1": "9"})
+       == {"pm10": 31.0, "pm25": 17.5, "pm1": 9.0})
+    ok("미세먼지 값이 없으면 빠진다", parse_air({"totalPollutionLevel": "NORMAL"}) == {"air_level": "NORMAL"})
+
+    # ── 정호 방 — 꺼져 있으면 INVALID·더미 8 은 저장하지 않는다 ──
+    wall_off = parse_state("wall", {
+        "temperature": {"currentTemperature": 23.5},
+        "airQualitySensor": {"PM10": 8, "PM2": 8, "PM1": 8, "totalPollutionLevel": "INVALID"},
+    })
+    ok("정호 방 INVALID 는 미세먼지 제외", wall_off == {"temp": 23.5}, wall_off)
+    ok("정호 방 airQualitySensor 없음", parse_state("wall", {
+        "temperature": {"currentTemperature": 23.5}}) == {"temp": 23.5})
+    wall_on = parse_state("wall", {
+        "temperature": {"currentTemperature": 25},
+        "airQualitySensor": {"PM10": 15, "PM2": 10, "PM1": 6, "totalPollutionLevel": "NORMAL"},
+    })
+    ok("정호 방 실제 측정이면 미세먼지 포함", wall_on == {"temp": 25.0, "pm10": 15.0, "pm25": 10.0,
+                                                "pm1": 6.0, "air_level": "NORMAL"}, wall_on)
+    ok("거실 INVALID 더미값도 버린다", parse_air({"PM10": 8, "PM2": 8, "PM1": 8,
+                                          "totalPollutionLevel": "INVALID"}) == {})
+    ok("공백 INVALID 처리", parse_air({"PM10": 8, "totalPollutionLevel": " INVALID "}) == {})
 
     mid = message_id()
     ok("x-message-id 22자", len(mid) == 22 and mid.isalnum(), mid)

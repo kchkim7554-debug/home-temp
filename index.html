@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>우리집 실내온도</title>
 <meta name="theme-color" content="#0d2e52">
-<meta name="description" content="집 에어컨 2대의 실내온도와 습도를 10분마다 자동으로 기록하고 그래프로 보여 줍니다.">
+<meta name="description" content="집 에어컨 2대의 실내온도·습도와 거실 미세먼지를 10분마다 자동으로 기록하고 그래프로 보여 줍니다.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
@@ -92,12 +92,16 @@ body.pwa-bar .app{padding-bottom:74px}
 .dot.s{background:var(--stand)}
 .dot.w{background:var(--wall)}
 .dot.h{background:var(--hum)}
+.dot.p{background:#d5578f}
 .room .type{font-size:9.5px;font-weight:600;color:var(--dim)}
 .temp{font-size:31px;font-weight:800;letter-spacing:-1.2px;line-height:1.05;margin-top:5px;
   font-variant-numeric:tabular-nums;color:var(--ink)}
 .temp small{font-size:15px;font-weight:700;color:var(--muted);margin-left:1px}
 .temp.na{color:var(--dim)}
 .hum{font-size:10.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.air{font-size:9.5px;color:var(--muted);margin-top:3px;line-height:1.35;font-variant-numeric:tabular-nums}
+.air[hidden]{display:none}
+.air b{font-weight:800;color:var(--ink2)}
 .meas{display:flex;align-items:center;justify-content:center;gap:5px;font-size:10.5px;
   color:var(--dim);margin:7px 0 8px}
 .meas b{color:var(--muted);font-weight:700}
@@ -243,9 +247,11 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
    습도 그래프는 제 크기 그대로 두어 버튼·문구와 함께 아래로 내려간다. */
 #chartTemp{flex:1 1 auto;min-height:150px}
 #chartHum{height:136px;flex:none}
+#chartPM{height:104px;flex:none}
 @media (max-height:800px){
   #chartTemp{min-height:120px}
   #chartHum{height:104px}
+  #chartPM{height:92px}
   .top{margin-bottom:8px;padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:8px}
   .temp{font-size:28px}
   .meas{margin:5px 0 7px}
@@ -254,6 +260,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
 @media (max-height:750px){
   #chartTemp{min-height:108px}
   #chartHum{height:88px}
+  #chartPM{height:82px}
   .temp{font-size:26px}
   .card{padding:8px 10px}
   .chartcard{padding:7px 8px 4px;margin-bottom:7px}
@@ -286,6 +293,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
         <div class="room"><i class="dot s"></i>거실 <span class="type">스탠드</span></div>
         <div class="temp" id="standTemp">--<small>°</small></div>
         <div class="hum" id="standHum">습도 --%</div>
+        <div class="air" id="standAir" hidden></div>
       </div>
       <div class="card">
         <div class="room"><i class="dot w"></i>정호 방 <span class="type">벽걸이</span></div>
@@ -335,6 +343,20 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
       </div>
     </div>
 
+    <div class="card chartcard">
+      <div class="legend">
+        <span><i style="background:#6f7bd6"></i>PM10</span>
+        <span><i style="background:#d5578f"></i>PM2.5</span>
+        <span><i style="background:#c98a13"></i>PM1.0</span>
+        <span class="rng" id="rangePM"></span>
+      </div>
+      <div class="chart" id="chartPM">
+        <svg id="svgPM" aria-label="거실 미세먼지 꺾은선 그래프"></svg>
+        <div class="tip" id="tipPM"></div>
+        <div class="emptychart" id="emptyPM" hidden>미세먼지 측정값이 없습니다.</div>
+      </div>
+    </div>
+
     <button class="gobtn" id="btnDetail" data-go="detail">
       <span class="ib">📊</span><span>통계 · 측정 기록 보기</span><span class="ch">›</span>
     </button>
@@ -373,6 +395,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
       <div class="sumrow" id="sumStand"><span class="k"><i class="dot s"></i>거실 °C</span><span class="v">-</span><span class="v">-</span><span class="v">-</span></div>
       <div class="sumrow" id="sumWall"><span class="k"><i class="dot w"></i>정호 방 °C</span><span class="v">-</span><span class="v">-</span><span class="v">-</span></div>
       <div class="sumrow" id="sumHum"><span class="k"><i class="dot h"></i>거실 습도 %</span><span class="v">-</span><span class="v">-</span><span class="v">-</span></div>
+      <div class="sumrow" id="sumPM"><span class="k"><i class="dot p"></i>거실 PM2.5</span><span class="v">-</span><span class="v">-</span><span class="v">-</span></div>
     </div>
 
     <div class="card tablecard" id="cardMonths">
@@ -395,8 +418,8 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
       <div class="tablewrap" id="tableWrap" data-more="0">
         <div class="tablescroll" id="tableScroll">
           <table>
-            <thead><tr><th>시각</th><th>거실 °C</th><th>정호 방 °C</th><th>습도 %</th></tr></thead>
-            <tbody id="tbody"><tr><td colspan="4" style="text-align:center;color:var(--dim)">불러오는 중…</td></tr></tbody>
+            <thead><tr><th>시각</th><th>거실 °C</th><th>정호 방 °C</th><th>습도 %</th><th>PM10</th><th>PM2.5</th></tr></thead>
+            <tbody id="tbody"><tr><td colspan="6" style="text-align:center;color:var(--dim)">불러오는 중…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -417,7 +440,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
   </div>
 </div>
 
-<script>window.HT_APP_VERSION = "20261130c";</script>
+<script>window.HT_APP_VERSION = "20261204a";</script>
 <script src="app.js"></script>
 <script src="pwa.js"></script>
 </body>

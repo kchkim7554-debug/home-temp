@@ -301,6 +301,57 @@
     eq("값이 없으면 끔", A.moreBelow(null, 300, 900), false);
   }
 
+  console.log("\n[13] 미세먼지(PM10 · PM2.5 · PM1) 파싱");
+  {
+    var dusty = A.parseDay(TODAY, {
+      "0900": { ts: A.keyToTs(TODAY, "0900"), stand: { temp: 21, humidity: 50,
+        pm10: 12, pm25: 8, pm1: 5, air_level: "GOOD" }, wall: { temp: 23 } },
+      "0910": { ts: A.keyToTs(TODAY, "0910"), stand: { temp: 21.5, humidity: 49 }, wall: { temp: 23.5 } },
+      "0920": { ts: A.keyToTs(TODAY, "0920"), stand: { temp: 22, pm10: "31", pm25: 17.5 }, wall: { temp: 24 } }
+    });
+    eq("미세먼지 3종 파싱", [dusty[0].pm10, dusty[0].pm25, dusty[0].pm1], [12, 8, 5]);
+    eq("청정도 파싱", dusty[0].lvl, "GOOD");
+    eq("미세먼지 없는 옛 기록은 null", [dusty[1].pm10, dusty[1].pm25, dusty[1].pm1, dusty[1].lvl],
+       [null, null, null, null]);
+    eq("숫자 문자열도 읽는다", [dusty[2].pm10, dusty[2].pm25], [31, 17.5]);
+    eq("미세먼지 시계열은 값 있는 점만", A.series(dusty, "pm10").map(function (p) { return p.v; }), [12, 31]);
+    eq("PM2.5 시계열", A.series(dusty, "pm25").length, 2);
+    eq("PM1 시계열", A.series(dusty, "pm1").length, 1);
+
+    var merged = A.mergeDays([dusty, [{ ts: dusty[1].ts, pm10: 14, lvl: "NORMAL" }]]);
+    eq("같은 시각 미세먼지는 빈 쪽을 채운다", [merged[1].pm10, merged[1].lvl], [14, "NORMAL"]);
+    eq("이미 있는 미세먼지는 덮지 않는다", merged[0].pm10, 12);
+
+    eq("청정도 좋음", A.airLabel("GOOD"), "좋음");
+    eq("청정도 보통", A.airLabel("NORMAL"), "보통");
+    eq("청정도 나쁨", A.airLabel("BAD"), "나쁨");
+    eq("청정도 매우 나쁨", A.airLabel("VERY_BAD"), "매우 나쁨");
+    eq("청정도 소문자도", A.airLabel("good"), "좋음");
+    eq("INVALID 는 표시하지 않음", A.airLabel("INVALID"), "");
+    eq("청정도 없음", A.airLabel(null), "");
+    eq("모르는 값은 그대로", A.airLabel("WEIRD"), "WEIRD");
+
+    eq("현재 카드 한 줄", A.pmText({ pm10: 8, pm25: 8, pm1: 8, lvl: "GOOD" }),
+       "미세먼지 좋음 · PM10 8 · PM2.5 8 · PM1 8");
+    eq("값이 없으면 청정도만", A.pmText({ pm10: null, pm25: null, pm1: null, lvl: "NORMAL" }), "미세먼지 보통");
+    eq("청정도가 없으면 수치만", A.pmText({ pm10: 12, pm25: 8, pm1: 5, lvl: null }), "PM10 12 · PM2.5 8 · PM1 5");
+    eq("미세먼지 모두 없으면 빈 문구", A.pmText({}), "");
+    eq("기록이 없으면 빈 문구", A.pmText(null), "");
+
+    var tip = A.tipPMHTML({ ts: NOW, pm10: 12, pm25: 8, pm1: 5, lvl: "GOOD" });
+    ok("미세먼지 툴팁에 시각", tip.indexOf("16:00") >= 0);
+    ok("미세먼지 툴팁에 청정도", tip.indexOf("청정도") >= 0 && tip.indexOf("좋음") >= 0);
+    ok("미세먼지 툴팁에 세 수치", tip.indexOf("PM10") >= 0 && tip.indexOf("PM2.5") >= 0 && tip.indexOf("PM1.0") >= 0);
+    ok("미세먼지 값 없으면 안내", A.tipPMHTML({ ts: NOW }).indexOf("측정값 없음") >= 0);
+
+    var stale = A.parseDay(TODAY, {
+      "0900": { ts: A.keyToTs(TODAY, "0900"), stand: { temp: 21 }, wall: { temp: 23 } }
+    });
+    eq("미세먼지 없는 구간도 그래프용 시계열은 빈 배열", A.series(stale, "pm10"), []);
+    eq("미세먼지 눈금 범위", A.ticks(A.scaleFor([8, 12], 10).min, A.scaleFor([8, 12], 10).max,
+       A.scaleFor([8, 12], 10).step).length > 1, true);
+  }
+
   console.log("\n" + (fail ? "✗ 실패 " + fail + "건" : "✓ 전부 통과") + " (" + pass + "개 확인)\n");
   globalThis.__HOME_TEMP_TEST_FAIL = (globalThis.__HOME_TEMP_TEST_FAIL || 0) + fail;
 })();
