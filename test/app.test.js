@@ -333,6 +333,9 @@
 
     eq("현재 카드 한 줄", A.pmText({ pm10: 8, pm25: 8, pm1: 8, lvl: "GOOD" }),
        "미세먼지 좋음 · PM10 8 · PM2.5 8 · PM1 8");
+    eq("현재 카드 청정도·수치 나눔", A.pmParts({ pm10: 8, pm25: 8, pm1: 8, lvl: "GOOD" }),
+       { level: "좋음", values: "PM10 8 · PM2.5 8 · PM1 8" });
+    eq("청정도만 있을 때 수치는 빈 문구", A.pmParts({ lvl: "BAD" }), { level: "나쁨", values: "" });
     eq("값이 없으면 청정도만", A.pmText({ pm10: null, pm25: null, pm1: null, lvl: "NORMAL" }), "미세먼지 보통");
     eq("청정도가 없으면 수치만", A.pmText({ pm10: 12, pm25: 8, pm1: 5, lvl: null }), "PM10 12 · PM2.5 8 · PM1 5");
     eq("미세먼지 모두 없으면 빈 문구", A.pmText({}), "");

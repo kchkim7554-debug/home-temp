@@ -99,9 +99,11 @@ body.pwa-bar .app{padding-bottom:74px}
 .temp small{font-size:15px;font-weight:700;color:var(--muted);margin-left:1px}
 .temp.na{color:var(--dim)}
 .hum{font-size:10.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
-.air{font-size:9.5px;color:var(--muted);margin-top:3px;line-height:1.35;font-variant-numeric:tabular-nums}
+.air{font-size:9.5px;color:var(--muted);margin-top:3px;line-height:1.35;font-variant-numeric:tabular-nums;
+  display:flex;flex-direction:column;gap:1px}
 .air[hidden]{display:none}
-.air b{font-weight:800;color:var(--ink2)}
+.air b{font-weight:800;color:var(--ink2);font-size:10px}
+.air span{font-size:9.5px;color:var(--muted);white-space:nowrap;letter-spacing:-.2px}
 .meas{display:flex;align-items:center;justify-content:center;gap:5px;font-size:10.5px;
   color:var(--dim);margin:7px 0 8px}
 .meas b{color:var(--muted);font-weight:700}

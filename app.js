@@ -404,16 +404,23 @@
     return AIR_LABELS[raw.toUpperCase()] || raw;
   }
 
+  /* 미세먼지 — 청정도 문구와 수치를 나눠 준다. "미세먼지 좋음" / "PM10 8 · PM2.5 8 · PM1 8" */
+  function pmParts(pt) {
+    if (!pt) return { level: "", values: "" };
+    var vals = [];
+    if (pt.pm10 !== null && pt.pm10 !== undefined) vals.push("PM10 " + Math.round(pt.pm10));
+    if (pt.pm25 !== null && pt.pm25 !== undefined) vals.push("PM2.5 " + Math.round(pt.pm25));
+    if (pt.pm1 !== null && pt.pm1 !== undefined) vals.push("PM1 " + Math.round(pt.pm1));
+    return { level: airLabel(pt.lvl), values: vals.join(" · ") };
+  }
+
   /* 미세먼지 한 줄 — "미세먼지 좋음 · PM10 8 · PM2.5 8 · PM1 8" (없는 값은 생략) */
   function pmText(pt) {
-    if (!pt) return "";
-    var parts = [];
-    var lvl = airLabel(pt.lvl);
-    if (lvl) parts.push("미세먼지 " + lvl);
-    if (pt.pm10 !== null && pt.pm10 !== undefined) parts.push("PM10 " + Math.round(pt.pm10));
-    if (pt.pm25 !== null && pt.pm25 !== undefined) parts.push("PM2.5 " + Math.round(pt.pm25));
-    if (pt.pm1 !== null && pt.pm1 !== undefined) parts.push("PM1 " + Math.round(pt.pm1));
-    return parts.join(" · ");
+    var p = pmParts(pt);
+    var out = [];
+    if (p.level) out.push("미세먼지 " + p.level);
+    if (p.values) out.push(p.values);
+    return out.join(" · ");
   }
 
   /* 툴팁 — 거실 미세먼지 3종 + 청정도 */
@@ -489,7 +496,7 @@
     moreBelow: moreBelow,
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
     tipHTML: tipHTML, tipHumHTML: tipHumHTML, tipPMHTML: tipPMHTML, airLabel: airLabel,
-    pmText: pmText, linePath: linePath, xTicks: xTicks,
+    pmText: pmText, pmParts: pmParts, linePath: linePath, xTicks: xTicks,
     tipGestureAllowed: tipGestureAllowed
   };
   try { W.__homeTempTest = API; } catch (e) {}
@@ -686,9 +693,19 @@
       /* 거실 미세먼지 — 값이 있는 항목만 한 줄로. 없으면 자리를 차지하지 않는다. */
       var airEl = $("standAir");
       if (airEl) {
-        var air = pmText(p);
-        airEl.textContent = air;
-        airEl.hidden = !air;
+        var air = pmParts(p);
+        airEl.textContent = "";
+        if (air.level) {
+          var lv = doc.createElement("b");
+          lv.textContent = "미세먼지 " + air.level;
+          airEl.appendChild(lv);
+        }
+        if (air.values) {
+          var vv = doc.createElement("span");
+          vv.textContent = air.values;
+          airEl.appendChild(vv);
+        }
+        airEl.hidden = !(air.level || air.values);
       }
       setText($("lastMeas"), p.kst || "");
       setText($("lastAgo"), " · " + relTime(p.ts, now));
@@ -747,7 +764,7 @@
           { room: "pm25", color: COLORS.pm25, grad: "gp25" },
           { room: "pm1", color: COLORS.pm1, grad: "gp1" }
         ],
-        minSpan: 10, unit: "㎍/㎥", tipFn: tipPMHTML, dec: 0
+        minSpan: 10, unit: "㎍/㎥", axisUnit: "㎍", tipFn: tipPMHTML, dec: 0
       }
     }[name];
 
@@ -811,7 +828,8 @@
       var y = yFor(v);
       svg.appendChild(el("line", { x1: padL, x2: w - padR, y1: y, y2: y, "class": "grid" }));
       var t = el("text", { x: padL - 4, y: y + 3, "class": "axis", "text-anchor": "end" });
-      t.textContent = (cfg.dec ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString()) + cfg.unit;
+      t.textContent = (cfg.dec ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString()) +
+        (cfg.axisUnit || cfg.unit);
       svg.appendChild(t);
     });
 
