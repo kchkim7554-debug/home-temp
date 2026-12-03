@@ -92,7 +92,7 @@ def check_shell():
     check("미세먼지 그래프 카드", 'id="svgPM"' in html and 'id="chartPM"' in html
           and "PM2.5" in html and "PM1.0" in html)
     check("미세먼지 툴팁 요소", 'id="tipPM"' in html)
-    check("PM2.5 요약 행", 'id="sumPM"' in html and "거실 PM2.5" in html)
+    check("PM2.5 요약 행", 'id="sumPM"' in html and "PM2.5 ㎍/㎥" in html)
     check("표에 PM10·PM2.5 열", "<th>PM10</th>" in html and "<th>PM2.5</th>" in html)
     check("미세먼지 그래프 높이 고정", bool(re.search(r"#chartPM\{[^}]*height:\s*\d+px", html)))
     check("민트 배경", "--bg:#e6faf5" in html and "--mintsoft" in html)
