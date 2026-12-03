@@ -1,6 +1,6 @@
 # 🏠 우리집 실내온도 (home-temp)
 
-집 에어컨 2대(LG ThinQ)의 실내온도를 **10분마다 자동으로 수집**해 Firebase에 쌓고,
+집 에어컨 2대(LG ThinQ)의 실내온도·습도와 거실 미세먼지를 **10분마다 자동으로 수집**해 Firebase에 쌓고,
 **오늘 · 24시간 · 7일** 기간별 꺾은선 그래프로 보여 주는 앱입니다.
 
 - 앱 주소: <https://kchkim7554-debug.github.io/home-temp/>
@@ -11,18 +11,24 @@
 
 | 방 | 기기 | 값 |
 |---|---|---|
-| 거실 | LG스탠드 에어컨 | `temperature.currentTemperature`, `airQualitySensor.humidity` |
-| 정호 방 | 벽걸이 에어컨. 정호 | `temperature.currentTemperature` |
+| 거실 | LG스탠드 에어컨 | `temperature.currentTemperature`, `airQualitySensor.humidity`, `airQualitySensor.PM10·PM2·PM1`, `airQualitySensor.totalPollutionLevel` |
+| 정호 방 | 벽걸이 에어컨. 정호 | `temperature.currentTemperature` (+ 꺼져 있지 않아 미세먼지가 측정될 때만 PM10·PM2·PM1·totalPollutionLevel) |
+
+정호 방 벽걸이는 전원이 꺼져 있으면 `totalPollutionLevel: "INVALID"` 와 고정 더미값 `8` 을 보내므로,
+그때는 미세먼지를 저장하지 않고 온도만 남깁니다.
 
 ## 저장 구조
 
 ```
 board/home_temp/
-  logs/{YYYY-MM-DD}/{HHMM}   { ts, kst, "stand": {temp, humidity}, "wall": {temp} }   (KST)
+  logs/{YYYY-MM-DD}/{HHMM}   { ts, kst,
+                               "stand": {temp, humidity, pm10, pm25, pm1, air_level},
+                               "wall":  {temp, pm10, pm25, pm1, air_level} }   (KST)
   latest                     마지막 측정값 (같은 형식)
 ```
 
 - `ts` — epoch 밀리초, `kst` — `YYYY-MM-DD HH:MM`
+- `pm10`·`pm25`·`pm1` — ㎍/㎥, `air_level` — ThinQ `totalPollutionLevel` (GOOD·NORMAL·BAD …)
 - 한쪽 기기만 응답하면 그 기기 값만 넣고, 둘 다 실패하면 저장하지 않고 종료 코드 1
 
 ## 비밀값
