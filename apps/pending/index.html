@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>카일 미완료 · 대기</title>
   <meta name="theme-color" content="#0d9488" />
-  <meta name="description" content="카일 미완료·대기 보드 — 체크는 이 폰에만 저장되고, 항목을 누르면 보낼 문구가 복사됩니다." />
+  <meta name="description" content="카일 미완료·대기 보드 — 체크는 Firebase 로 폰과 피클 앱이 실시간 공유하고, 항목을 누르면 보낼 문구가 복사됩니다." />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/favicon-32.png" sizes="32x32" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
@@ -360,9 +360,23 @@
       font-size: 14px;
     }
 
-    /* ---- PWA: 복사 토스트 · 설치 시트 · 새 버전 배너 ---- */
-    .topbar-btns { display: flex; gap: 6px; flex-shrink: 0; }
-    .item-link[data-prompt] { cursor: pointer; }
+    /* ---- 실시간 공유 상태 · 알림 ---- */
+    .sync-row {
+      margin-top: 6px;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .sync-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.9);
+      letter-spacing: -0.01em;
+    }
+
+    .sync-tag.busy { opacity: 0.75; }
+    .sync-tag.err { color: #fecaca; }
+
     .toast {
       position: fixed; left: 50%; bottom: calc(120px + env(safe-area-inset-bottom)); transform: translateX(-50%);
       background: rgba(14, 32, 29, 0.94); color: #ffffff; font-size: 13px; font-weight: 700; line-height: 1.4;
@@ -370,6 +384,10 @@
       transition: opacity 0.2s ease; z-index: 80; max-width: 88vw; text-align: center;
     }
     .toast.show { opacity: 1; }
+
+    /* ---- PWA: 복사 토스트 · 설치 시트 · 새 버전 배너 ---- */
+    .topbar-btns { display: flex; gap: 6px; flex-shrink: 0; }
+    .item-link[data-prompt] { cursor: pointer; }
     .sheet { position: fixed; inset: 0; background: rgba(10, 40, 36, 0.45); display: none; z-index: 60; align-items: flex-end; }
     .sheet.on { display: flex; }
     .sheet .box { width: 100%; background: #ffffff; color: #16201e; border-radius: 18px 18px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
@@ -412,6 +430,7 @@
         <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
         <div id="progressText" class="progress-text">0 / 16 완료</div>
       </div>
+      <div class="sync-row"><span id="syncTag" class="sync-tag busy">☁️ 불러오는 중…</span></div>
     </header>
 
     <nav class="tabs" id="catTabs">
@@ -610,11 +629,23 @@
     </div>
   </div>
 
-  <script>window.PWA_APP_VERSION = "20261211b";</script>
+  <script>window.PWA_APP_VERSION = "20261211c"; window.KP_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_pending";</script>
   <script>
     (function () {
+      "use strict";
+
+      /* ────────────────────────────────────────────────────────────
+         체크 상태의 원본은 Firebase board/kyle_pending/done 하나뿐이다.
+         · 피클 안 미니앱 : 페이지가 바깥으로 나갈 수 없어 백엔드(api/…)를 거친다.
+         · 바탕화면 PWA  : 같은 Firebase 주소를 직접 읽고 쓴다 (window.KP_FB).
+         localStorage 는 화면을 먼저 그리기 위한 보조 캐시일 뿐, 서버 응답이 오면 서버가 이긴다.
+         ──────────────────────────────────────────────────────────── */
+      const FB_BASE = (typeof window.KP_FB === "string" && window.KP_FB) ? window.KP_FB.replace(/\/+$/, "") : "";
       const KEY_PREFIX = "kyle_pending_done_";
       const FILTER_KEY = "kyle_pending_undone_only";
+      const MIGRATED_KEY = "kyle_pending_sync_migrated";
+      const POLL_MS = 15000;
+
       let activeCat = "all";
       let undoneOnly = sessionStorage.getItem(FILTER_KEY) === "1";
 
@@ -625,16 +656,151 @@
       const progressFill = document.getElementById("progressFill");
       const progressText = document.getElementById("progressText");
       const emptyBox = document.getElementById("emptyBox");
+      const syncTag = document.getElementById("syncTag");
+      const toastEl = document.getElementById("toast");
 
-      function isDone(id) {
+      let doneMap = null;      // 서버가 준 체크 맵. null 이면 아직 못 받아 localStorage 로 그리는 중
+      let syncing = false;
+      let busyToggles = 0;
+      let migrated = false;
+      let lastSync = 0;
+      let toastTimer = null;
+
+      function toast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 3200);
+      }
+
+      function two(n) { return n < 10 ? "0" + n : "" + n; }
+
+      function setSync(state) {
+        if (!syncTag) return;
+        syncTag.classList.remove("busy", "err");
+        if (state === "busy") {
+          syncTag.classList.add("busy");
+          syncTag.textContent = "☁️ 불러오는 중…";
+          return;
+        }
+        if (state === "err") {
+          syncTag.classList.add("err");
+          syncTag.textContent = "⚠️ 연결 안 됨 · 마지막 상태로 표시";
+          return;
+        }
+        const d = new Date();
+        syncTag.textContent = "☁️ 폰·앱 실시간 공유 · " + two(d.getHours()) + ":" + two(d.getMinutes());
+      }
+
+      function cacheDone(id) {
         return localStorage.getItem(KEY_PREFIX + id) === "1";
       }
 
-      function setDone(id, val) {
+      function isDone(id) {
+        return doneMap ? !!doneMap[id] : cacheDone(id);
+      }
+
+      function setLocal(id, val) {
+        if (!doneMap) doneMap = {};
         if (val) {
+          doneMap[id] = true;
           localStorage.setItem(KEY_PREFIX + id, "1");
         } else {
+          delete doneMap[id];
           localStorage.removeItem(KEY_PREFIX + id);
+        }
+      }
+
+      function cleanMap(raw) {
+        const out = {};
+        if (raw && typeof raw === "object") {
+          Object.keys(raw).forEach(function (k) { if (raw[k]) out[k] = true; });
+        }
+        return out;
+      }
+
+      function applyServer(raw) {
+        doneMap = cleanMap(raw);
+        // 캐시는 ‘체크됨’만 보태 둔다. 서버가 비어 있다고 이 기기의 기록을 지우지는 않는다.
+        cards.forEach(function (card) {
+          const id = card.dataset.id;
+          if (doneMap[id] && !cacheDone(id)) localStorage.setItem(KEY_PREFIX + id, "1");
+        });
+      }
+
+      async function loadMap() {
+        if (FB_BASE) {
+          const r = await fetch(FB_BASE + "/done.json", { cache: "no-store" });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return cleanMap(await r.json());
+        }
+        const r = await fetch("api/load", { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const d = await r.json();
+        if (!d || d.ok === false) throw new Error("load 실패");
+        return cleanMap(d.done);
+      }
+
+      async function pushToggle(id, val) {
+        if (FB_BASE) {
+          const r = await fetch(FB_BASE + "/done/" + encodeURIComponent(id) + ".json", val
+            ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: "true", cache: "no-store" }
+            : { method: "DELETE", cache: "no-store" });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return null;
+        }
+        const r = await fetch("api/toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: id, done: !!val }),
+          cache: "no-store"
+        });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const d = await r.json();
+        if (!d || d.ok === false) throw new Error("toggle 실패");
+        return (d.done && typeof d.done === "object") ? d.done : null;
+      }
+
+      function localDoneIds() {
+        const out = [];
+        cards.forEach(function (card) {
+          if (cacheDone(card.dataset.id)) out.push(card.dataset.id);
+        });
+        return out;
+      }
+
+      /* 이 기능이 생기기 전에 이 기기에서 체크해 둔 것을 서버에 한 번만 합친다. */
+      async function ensureMigrated(serverMap) {
+        if (migrated || localStorage.getItem(MIGRATED_KEY) === "1") { migrated = true; return serverMap; }
+        const missing = localDoneIds().filter(function (id) { return !serverMap[id]; });
+        let ok = true;
+        for (let i = 0; i < missing.length; i++) {
+          try { await pushToggle(missing[i], true); } catch (e) { ok = false; }
+        }
+        if (ok) { localStorage.setItem(MIGRATED_KEY, "1"); migrated = true; }
+        if (missing.length) {
+          try { return await loadMap(); } catch (e) { /* 아래 서버 맵으로 */ }
+        }
+        return serverMap;
+      }
+
+      async function sync(manual) {
+        if (syncing) return;
+        if (!manual && busyToggles > 0) return;
+        syncing = true;
+        setSync("busy");
+        try {
+          let map = await loadMap();
+          map = await ensureMigrated(map);
+          applyServer(map);
+          lastSync = Date.now();
+          setSync("ok");
+        } catch (e) {
+          setSync("err");
+        } finally {
+          syncing = false;
+          render();
         }
       }
 
@@ -679,8 +845,37 @@
         const btn = card.querySelector(".check-btn");
         btn.addEventListener("click", function () {
           const id = card.dataset.id;
-          setDone(id, !isDone(id));
+          const prev = !!isDone(id);
+          const next = !prev;
+
+          // 먼저 화면을 바꾸고(Firebase 응답을 기다리지 않음) 곧바로 저장한다.
+          setLocal(id, next);
           render();
+          busyToggles++;
+
+          (async function () {
+            let serverMap = null;
+            let ok = false;
+            for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+              try {
+                serverMap = await pushToggle(id, next);
+                ok = true;
+              } catch (e) {
+                if (attempt === 0) await new Promise(function (r) { setTimeout(r, 600); });
+              }
+            }
+            busyToggles--;
+            if (ok) {
+              if (serverMap) applyServer(serverMap);
+              lastSync = Date.now();
+              setSync("ok");
+            } else {
+              setLocal(id, prev);   // 저장 실패 — 원래대로 되돌리고 알린다.
+              setSync("err");
+              toast("저장이 안 됐어요. 인터넷을 확인하고 다시 눌러 주세요.");
+            }
+            render();
+          })();
         });
       });
 
@@ -698,7 +893,30 @@
         render();
       });
 
+      /* ---------- 최신 상태 다시 받기 ---------- */
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") sync(false);
+      });
+
+      window.addEventListener("focus", function () {
+        if (Date.now() - lastSync > 1200) sync(false);
+      });
+
+      window.addEventListener("online", function () { sync(true); });
+
+      // 바탕화면 앱(PWA)은 화면에 떠 있는 동안 15초마다 서버를 다시 본다.
+      if (FB_BASE) {
+        setInterval(function () {
+          if (document.visibilityState === "visible") sync(false);
+        }, POLL_MS);
+      }
+
+      // 피클 앱이 미리 받아 둔 값(window.initialData)을 먼저 반영하고, 곧바로 최신으로 확인한다.
+      const seed = (window.initialData && typeof window.initialData === "object" && window.initialData.done) ? window.initialData.done : null;
+      if (seed && typeof seed === "object") applyServer(seed);
+
       render();
+      sync(true);
     })();
   </script>
 

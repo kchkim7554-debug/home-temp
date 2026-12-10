@@ -2,7 +2,7 @@
   "name": "카일 미완료 · 대기",
   "short_name": "미완료 보드",
   "lang": "ko",
-  "description": "카일의 미완료·대기 항목을 체크하고, 항목을 누르면 스마트에게 보낼 문구가 복사됩니다.",
+  "description": "카일의 미완료·대기 항목을 체크하면 피클 앱과 실시간으로 같게 저장되고, 항목을 누르면 스마트에게 보낼 문구가 복사됩니다.",
   "id": "/home-temp/apps/pending/",
   "start_url": "/home-temp/apps/pending/",
   "scope": "/home-temp/apps/pending/",
