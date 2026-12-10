@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="우리집 가스">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="description" content="계량기 지침으로 이번 달 도시가스 사용량과 예상 요금을 계산하고, 24~26년 월별 실적과 검침 기록을 봅니다." />
+<meta name="description" content="계량기 지침으로 이번 청구 주기(직전 자가검침일~다음 달 11일)의 도시가스 사용량과 예상 요금을 계산하고, 24~26년 월별 실적과 검침 기록을 표로 봅니다." />
 <style>
   :root {
     --bg: #f1f6f5;
@@ -138,6 +138,33 @@
   .cmp-line b { font-weight: 800; color: var(--text); }
   .cmp-line .up { color: #b45309; }
   .cmp-line .down { color: var(--mint-deep); }
+  .cycle-line { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: 11px; font-weight: 700; color: var(--text-sub); margin: -2px 0 9px; }
+  .cycle-line b { font-family: var(--digit); font-size: 11.5px; color: var(--text); }
+  .cycle-line .muted { color: var(--text-muted); font-weight: 600; }
+  .cycle-line .warn { color: #b45309; font-weight: 800; }
+  .prev-line { margin-top: 9px; border-top: 1px dashed var(--line); padding-top: 8px; font-size: 10.5px; font-weight: 700; color: var(--text-sub); line-height: 1.5; font-family: var(--digit); }
+  .prev-line b { color: var(--text); }
+  .prev-line .pl-ym { font-family: var(--sans); color: var(--text-muted); }
+  /* 기록 종류 선택 */
+  .seg { display: flex; width: 100%; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--text-sub); font-family: inherit; font-size: 12px; font-weight: 800; padding: 8px 4px; cursor: pointer; }
+  .seg button + button { border-left: 1.5px solid var(--line); }
+  .seg button.on { background: var(--mint); color: #fff; }
+  .mini-btn.wide { width: 100%; margin-top: 9px; padding: 8px; }
+  .legend i.dot { width: 9px; height: 9px; border-radius: 999px; }
+  .kind-pill { display: inline-block; font-family: var(--sans); font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: var(--mint-soft); color: var(--mint-deep); white-space: nowrap; }
+  .kind-pill.mid { background: var(--surface-2); color: var(--text-sub); border: 1px solid var(--line); }
+  .fc-mark { font-family: var(--sans); font-size: 9.5px; font-weight: 700; color: var(--text-muted); }
+  .tbl-day td, .tbl-read td { padding: 6px 7px; font-size: 11px; }
+  .tbl-read th, .tbl-read td { padding: 5px 6px; font-size: 10.5px; }
+  .tbl-read td .rr-note { max-width: 58px; font-size: 9px; }
+  .tbl-read .kind-pill { font-size: 9px; padding: 1px 5px; }
+  .edit-tag .et-btns { display: inline-flex; gap: 8px; flex-shrink: 0; }
+  .edit-tag .del-link { color: #b91c1c; }
+  .tbl-day .row-read td, .tbl-read .row-read td { background: rgba(13, 148, 136, 0.07); }
+  @media (prefers-color-scheme: dark) {
+    .tbl-day .row-read td, .tbl-read .row-read td { background: rgba(45, 212, 191, 0.08); }
+  }
 
   .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-sub); font-weight: 700; margin-bottom: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -287,12 +314,12 @@
         <button class="h-refresh" id="refreshBtn" type="button">새로고침</button>
       </div>
     </div>
-    <div class="unit-name">우리집 · 서울도시가스 자가검침 · 월말 예상</div>
+    <div class="unit-name">우리집 · 서울도시가스 자가검침 · 11일 검침 주기</div>
   </header>
 
   <div class="bill-band">
     <div class="bb-head">
-      <span class="bb-title"><span id="bbMonth">이번 달</span> 예상 요금</span>
+      <span class="bb-title"><span id="bbMonth">이번 달</span> 예상</span>
       <span class="bb-use" id="bbUse">-</span>
     </div>
     <div class="bb-cols">
@@ -331,7 +358,7 @@
   </div>
 </div>
 
-<script>window.GAS_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_gas"; window.PWA_APP_VERSION = "20261211b";</script>
+<script>window.GAS_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_gas"; window.PWA_APP_VERSION = "20261211c";</script>
 <script>
 (function () {
   "use strict";
@@ -345,6 +372,9 @@
   var ACTIVE = sessionStorage.getItem("gas_tab") || "forecast";
   var EDIT_DATE = null;
   var SHOW_ALL = sessionStorage.getItem("gas_all") === "1";
+  var SHOW_DAILY = sessionStorage.getItem("gas_daily") === "1";
+  var QKIND = "중간점검";   /* 톡 규칙과 같게: 표시 없이 넣으면 중간점검 */
+  var FKIND = "중간점검";
   var busy = false;
   var PENDING_RENDER = false;
   var LAST_SIG = "";
@@ -458,11 +488,10 @@
   }
 
   /* ---------- 요금 추정 (24~26년 같은 달 실적 기반) ---------- */
-  function histPoints(month, excludeYm) {
+  function allPoints(excludeYm) {
     var out = [];
     Object.keys(DATA.monthly).forEach(function (ym) {
       if (ym === excludeYm) return;
-      if (+ym.slice(5, 7) !== month) return;
       var row = DATA.monthly[ym];
       if (!row) return;
       var u = Number(row.usage), b = Number(row.bill);
@@ -472,23 +501,40 @@
     out.sort(function (a, b) { return a.u - b.u; });
     return out;
   }
+  function histPoints(month, excludeYm) {
+    return allPoints(excludeYm).filter(function (p) { return +p.ym.slice(5, 7) === month; });
+  }
 
-  function billForUsage(u, month, excludeYm) {
-    var pts = histPoints(month, excludeYm);
+  /* 사용량 u 를 이미 아는 두 실적 사이에 놓고 보간한다 (없으면 가장 가까운 두 점) */
+  function bracketOf(pts, u) {
     if (!pts.length) return null;
-    if (u == null || !isFinite(u)) return null;
-    if (pts.length === 1) return Math.round(u * (pts[0].b / pts[0].u));
-    var lo = pts[0], hi = pts[1];
-    if (u >= pts[pts.length - 1].u) { lo = pts[pts.length - 2]; hi = pts[pts.length - 1]; }
-    else if (u > pts[0].u) {
-      for (var i = 0; i < pts.length - 1; i++) {
-        if (u >= pts[i].u && u <= pts[i + 1].u) { lo = pts[i]; hi = pts[i + 1]; break; }
-      }
+    if (pts.length === 1) return [pts[0], pts[0]];
+    if (u >= pts[pts.length - 1].u) return [pts[pts.length - 2], pts[pts.length - 1]];
+    if (u <= pts[0].u) return [pts[0], pts[1]];
+    for (var i = 0; i < pts.length - 1; i++) {
+      if (u >= pts[i].u && u <= pts[i + 1].u) return [pts[i], pts[i + 1]];
     }
+    return [pts[0], pts[1]];
+  }
+  function interpBill(pts, u) {
+    var br = bracketOf(pts, u);
+    if (!br) return null;
+    var lo = br[0], hi = br[1];
+    if (hi.u === lo.u) return Math.round(lo.b);
     var slope = (hi.b - lo.b) / (hi.u - lo.u);
     if (!isFinite(slope) || slope <= 0) slope = lo.b / lo.u;
     slope = Math.max(300, Math.min(1600, slope));
     return Math.max(0, Math.round(lo.b + (u - lo.u) * slope));
+  }
+  /* 같은 달 실적이 그 사용량을 감싸면 그 달 곡선, 아니면 전체 실적에서 가장 가까운 구간으로 */
+  function billForUsage(u, month, excludeYm) {
+    if (u == null || !isFinite(u)) return null;
+    var pts = histPoints(month, excludeYm);
+    if (!pts.length) return null;
+    if (pts.length === 1) return Math.round(u * (pts[0].b / pts[0].u));
+    if (u >= pts[0].u && u <= pts[pts.length - 1].u) return interpBill(pts, u);
+    var g = interpBill(allPoints(excludeYm), u);
+    return g != null ? g : interpBill(pts, u);
   }
 
   function discountFor(month) { return (month === 12 || month <= 3) ? DISCOUNT.winter : DISCOUNT.other; }
@@ -517,71 +563,140 @@
     return b.reading + (x - b.rel) * s;
   }
 
-  function computeMonth(now) {
-    var y = now.getFullYear(), m = now.getMonth() + 1;
-    var ym = y + "-" + pad2(m);
-    var dim = new Date(y, m, 0).getDate();
-    var startDay = dayNum(ym + "-01");
-    var todayDay = now.getDate();
+  /* ---------- 청구 주기 계산 ----------
+     서울도시가스는 달력 1일~말일이 아니라 '직전 자가검침일 ~ 다음 달 11일' 주기로 청구한다.
+       ① 자가검침(톡 사진에 "자가검침" 표시)을 마지막으로 넣은 날 = 지금 주기의 시작
+       ② 주기의 끝 = 그 다음 달 11일 (검침일 11~15일 → 계산은 11일로 가정)
+       ③ 중간점검(사진만 보낸 것)은 주기를 바꾸지 않고 그 구간 일평균에만 쓰인다. */
+  var READ_DAY = 11;
+  function fromDayNum(n) {
+    var d = new Date(n * 86400000);
+    return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+  }
+  function isBillNote(note) { return /자가검침/.test(String(note || "")); }
+  function assumedEnd(s) {
+    var y = +s.slice(0, 4), m = +s.slice(5, 7) + 1;
+    if (m > 12) { m = 1; y += 1; }
+    return y + "-" + pad2(m) + "-" + pad2(READ_DAY);
+  }
+  function mdDot(ds) { return ds ? ds.slice(5).replace("-", ".") : ""; }
+  function mdSlash(ds) { return ds ? ((+ds.slice(5, 7)) + "/" + (+ds.slice(8, 10))) : ""; }
+  function fmtNum(n) { return (n == null || !isFinite(n)) ? "-" : Number(n).toLocaleString("ko-KR", { maximumFractionDigits: 3 }); }
+
+  function computeCycle(now) {
+    var todayN = dayNum(dateStr(now));
 
     var entries = Object.keys(DATA.readings || {}).map(function (k) {
       var v = DATA.readings[k] || {};
       var r = Number(v.reading);
       if (!isFinite(r)) return null;
-      return { date: k, rel: dayNum(k) - startDay, reading: r, note: v.note || "" };
-    }).filter(Boolean).sort(function (a, b) { return a.rel - b.rel || a.date.localeCompare(b.date); });
+      return { date: k, n: dayNum(k), reading: r, note: v.note || "" };
+    }).filter(Boolean).sort(function (a, b) { return a.n - b.n || a.date.localeCompare(b.date); });
 
-    var inM = entries.filter(function (e) { return e.rel >= 0 && e.rel < dim; });
-    var before = entries.filter(function (e) { return e.rel < 0; });
-    var anchor = before.length ? before[before.length - 1] : null;
-    var knots = (anchor ? [anchor] : []).concat(inM);
+    var bills = entries.filter(function (e) { return isBillNote(e.note); });
+    var S = bills.length ? bills[bills.length - 1] : (entries.length ? entries[entries.length - 1] : null);
 
-    var hist = histPoints(m, ym);
+    /* 기록이 하나도 없을 때 — 달력 달 평균으로만 */
+    if (!S) {
+      var m0 = now.getMonth() + 1, y0 = now.getFullYear(), ym0 = ymOf(now);
+      var h0 = histPoints(m0, ym0);
+      var u0 = h0.length ? mean(h0.map(function (p) { return p.u; })) : 0;
+      var b0 = h0.length ? mean(h0.map(function (p) { return p.b; })) : 0;
+      var bill0 = Math.round(b0), disc0 = discountFor(m0);
+      return {
+        empty: true, y: y0, m: m0, ym: ym0, len: 0, daily: [], knots: [], mode: "one",
+        startDate: "", startReadingDate: "", startReading: 0, endDate: "", nReadings: 0,
+        usage: round1(u0), bill: bill0, discount: disc0, welf: Math.max(0, bill0 - disc0),
+        histAvgU: round1(u0), histAvgB: b0, usedSoFar: 0, segAvg: 0, left: 0,
+        lastYear: null, prevYear: null, prev: null, overdue: false, inToday: false, todayIdx: 0
+      };
+    }
+
+    var endDate = assumedEnd(S.date);
+    var endN = dayNum(endDate);
+    var len = Math.max(1, endN - S.n);
+    var endY = +endDate.slice(0, 4), endM = +endDate.slice(5, 7);
+    var ym = endY + "-" + pad2(endM);
+
+    /* 이번 주기 안의 지침들 — 시작점 S + 그 뒤 오늘까지 넣은 중간점검/자가검침 */
+    var knots = [{ date: S.date, rel: 0, reading: S.reading, note: S.note }];
+    var nReadings = 0;
+    entries.forEach(function (e) {
+      if (e.n <= S.n || e.n > todayN) return;
+      knots.push({ date: e.date, rel: e.n - S.n, reading: e.reading, note: e.note });
+      if (e.n <= endN) nReadings++;
+    });
+    knots.sort(function (a, b) { return a.rel - b.rel; });
+
+    var hist = histPoints(endM, ym);
     var histAvgU = hist.length ? mean(hist.map(function (p) { return p.u; })) : 0;
     var histAvgB = hist.length ? mean(hist.map(function (p) { return p.b; })) : 0;
 
-    var mode, usage, daily = [], actualUntil = -1, segAvg = null, usedSoFar = null;
-    if (inM.length >= 1 && knots.length >= 2) {
+    var todayRel = Math.max(0, Math.min(todayN - S.n, len));
+    var mode, usage, segAvg = null, lastRel = 0, usedSoFar = 0;
+    if (knots.length >= 2) {
       mode = "reading";
-      actualUntil = inM[inM.length - 1].rel;
-      var c0 = cumAt(knots, 0), c1 = cumAt(knots, dim);
-      usage = Math.max(0, c1 - c0);
+      var c0 = cumAt(knots, 0);
+      usage = Math.max(0, cumAt(knots, len) - c0);
       var ka = knots[knots.length - 2], kb = knots[knots.length - 1];
-      segAvg = Math.max(0, (kb.reading - ka.reading) / (kb.rel - ka.rel));
-      for (var i = 0; i < dim; i++) {
-        var a = cumAt(knots, i), b = cumAt(knots, i + 1);
-        var u = (a == null || b == null) ? 0 : Math.max(0, b - a);
-        daily.push({ d: i + 1, u: u, fc: i > actualUntil });
-      }
-      usedSoFar = daily.slice(0, Math.min(todayDay, dim)).reduce(function (s, x) { return s + x.u; }, 0);
-    } else if (inM.length === 1) {
+      segAvg = Math.max(0, (kb.reading - ka.reading) / Math.max(1, kb.rel - ka.rel));
+      lastRel = kb.rel;
+      usedSoFar = Math.max(0, cumAt(knots, todayRel) - c0);
+    } else {
       mode = "one";
       usage = histAvgU;
-      for (var j = 0; j < dim; j++) daily.push({ d: j + 1, u: histAvgU / dim, fc: true });
-    } else {
-      mode = "reference";
-      usage = histAvgU;
-      for (var k2 = 0; k2 < dim; k2++) daily.push({ d: k2 + 1, u: histAvgU / dim, fc: true });
+      segAvg = len ? histAvgU / len : 0;
+      usedSoFar = len ? histAvgU * todayRel / len : 0;
     }
     usage = round1(usage);
-    var bill = billForUsage(usage, m, ym);
-    if (bill == null) bill = Math.round(histAvgB);
-    var disc = discountFor(m);
-    var welf = Math.max(0, bill - disc);
 
-    var ly = DATA.monthly[(y - 1) + "-" + pad2(m)] || null;
-    var ly2 = DATA.monthly[(y - 2) + "-" + pad2(m)] || null;
+    var daily = [], cum = 0;
+    for (var i = 0; i < len; i++) {
+      var u;
+      if (knots.length >= 2) {
+        var a = cumAt(knots, i), b = cumAt(knots, i + 1);
+        u = (a == null || b == null) ? 0 : Math.max(0, b - a);
+      } else {
+        u = usage / len;
+      }
+      cum += u;
+      daily.push({ d: i + 1, date: fromDayNum(S.n + i + 1), u: u, cum: cum, fc: knots.length >= 2 ? (i + 1) > lastRel : true });
+    }
+
+    var bill = billForUsage(usage, endM, ym);
+    if (bill == null) bill = Math.round(histAvgB);
+    var disc = discountFor(endM);
+
+    var ly = DATA.monthly[(endY - 1) + "-" + pad2(endM)] || null;
+    var ly2 = DATA.monthly[(endY - 2) + "-" + pad2(endM)] || null;
+
+    /* 지난(마감된) 주기 — 자가검침 두 날 사이의 실제 사용량 */
+    var prev = null;
+    if (bills.length >= 2) {
+      var P = bills[bills.length - 2];
+      var pu = round1(S.reading - P.reading);
+      var pym = S.date.slice(0, 7);
+      var fact = DATA.monthly[pym] || null;
+      prev = {
+        startDate: fromDayNum(P.n + 1), endDate: S.date, len: Math.max(1, S.n - P.n), usage: pu, ym: pym,
+        bill: fact ? Number(fact.bill) : billForUsage(pu, +pym.slice(5, 7), pym), est: !fact
+      };
+    }
 
     return {
-      y: y, m: m, ym: ym, dim: dim, todayDay: todayDay,
-      mode: mode, entries: entries, inM: inM, knots: knots,
-      usage: usage, daily: daily, actualUntil: actualUntil,
-      segAvg: segAvg, usedSoFar: usedSoFar,
-      bill: bill, discount: disc, welf: welf,
-      hist: hist, histAvgU: round1(histAvgU), histAvgB: Math.round(histAvgB),
+      empty: false, y: endY, m: endM, ym: ym, len: len, mode: mode,
+      startDate: fromDayNum(S.n + 1), startReadingDate: S.date, startReading: S.reading, endDate: endDate,
+      nReadings: nReadings, usage: usage, daily: daily, knots: knots,
+      segAvg: segAvg, usedSoFar: round1(usedSoFar),
+      bill: bill, discount: disc, welf: Math.max(0, bill - disc),
+      histAvgU: round1(histAvgU), histAvgB: Math.round(histAvgB),
       lastYear: ly ? { u: Number(ly.usage), b: Number(ly.bill) } : null,
       prevYear: ly2 ? { u: Number(ly2.usage), b: Number(ly2.bill) } : null,
-      nReadings: inM.length
+      left: Math.max(0, len - todayRel),
+      overdue: todayN > endN,
+      inToday: todayN > S.n && todayN <= endN,
+      todayIdx: Math.max(0, Math.min(len - 1, todayRel - 1)),
+      prev: prev
     };
   }
 
@@ -618,15 +733,16 @@
     return '<svg viewBox="0 0 ' + W + " " + H + '">' + g + bars + "</svg>";
   }
 
-  function svgDaily(f, now) {
-    var W = 520, H = 176, padL = 30, padR = 10, padT = 12, padB = 22;
+  function svgDaily(f) {
+    if (!f.daily.length) return '<div class="empty">이번 주기 기록이 아직 없어.</div>';
+    var W = 520, H = 186, padL = 30, padR = 10, padT = 15, padB = 28;
     var cw = W - padL - padR, ch = H - padT - padB;
     var n = f.daily.length;
     var max = 1;
     f.daily.forEach(function (x) { max = Math.max(max, x.u); });
     max *= 1.15;
     var step = cw / n;
-    var bw = Math.max(2, step * 0.66);
+    var bw = Math.max(1.8, step * 0.66);
     var xAt = function (i) { return padL + (i + 0.5) * step; };
     var yAt = function (v) { return padT + ch - (v / max) * ch; };
     var g = "";
@@ -636,24 +752,29 @@
       g += '<text class="tick" x="' + (padL - 5) + '" y="' + (yv + 3).toFixed(1) + '" text-anchor="end">' + (max * r >= 10 ? Math.round(max * r) : (max * r).toFixed(1)) + "</text>";
     });
     g += '<line class="axis-line" x1="' + padL + '" y1="' + (padT + ch) + '" x2="' + (W - padR) + '" y2="' + (padT + ch) + '"/>';
-    var avg = f.usage / f.dim;
+    var avg = f.usage / f.len;
     if (avg > 0) {
       g += '<line class="avg-line" x1="' + padL + '" y1="' + yAt(avg).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + yAt(avg).toFixed(1) + '"/>';
     }
+    var readOf = {};
+    (f.knots || []).forEach(function (k) { readOf[k.date] = k; });
     var bars = "";
     f.daily.forEach(function (x, i) {
       var bh = Math.max(1.2, (x.u / max) * ch);
       var bx = xAt(i) - bw / 2;
       bars += '<rect x="' + bx.toFixed(1) + '" y="' + (padT + ch - bh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) +
         '" rx="1.5" fill="' + (x.fc ? "var(--mint-soft)" : "var(--mint)") + '" stroke="' + (x.fc ? "var(--mint)" : "none") + '" stroke-width="0.6" opacity="' + (x.fc ? 0.95 : 1) + '"/>';
-      if (i === 0 || (i + 1) % 5 === 0 || i === n - 1) {
-        bars += '<text class="tick" x="' + xAt(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + (i + 1) + "</text>";
+      if (readOf[x.date]) {
+        bars += '<circle cx="' + xAt(i).toFixed(1) + '" cy="' + (padT + ch - bh - 3.8).toFixed(1) + '" r="2.6" fill="var(--ember)"/>';
+      }
+      if (i === 0 || i === n - 1 || (i + 1) % 10 === 0) {
+        bars += '<text class="tick" x="' + xAt(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + mdSlash(x.date) + "</text>";
       }
     });
-    if (f.y === now.getFullYear() && f.m === now.getMonth() + 1) {
-      var tx = xAt(f.todayDay - 1);
-      bars += '<line class="today-line" x1="' + tx.toFixed(1) + '" y1="' + (padT - 2) + '" x2="' + tx.toFixed(1) + '" y2="' + (padT + ch) + '"/>';
-      bars += '<text class="today-tag" x="' + tx.toFixed(1) + '" y="' + (padT - 4) + '" text-anchor="middle">오늘</text>';
+    if (f.inToday) {
+      var tx = xAt(f.todayIdx);
+      bars += '<line class="today-line" x1="' + tx.toFixed(1) + '" y1="' + (padT - 4) + '" x2="' + tx.toFixed(1) + '" y2="' + (padT + ch) + '"/>';
+      bars += '<text class="today-tag" x="' + tx.toFixed(1) + '" y="' + (padT - 6) + '" text-anchor="middle">오늘</text>';
     }
     return '<svg viewBox="0 0 ' + W + " " + H + '">' + g + bars + "</svg>";
   }
@@ -675,14 +796,19 @@
   }
 
   function renderBand(f) {
-    $("bbMonth").textContent = f.m + "월";
-    $("bbUse").textContent = f.mode === "reading"
-      ? "지금까지 " + fmt1(f.usedSoFar) + "㎥ → 월말 " + fmt1(f.usage) + "㎥"
-      : "24·25년 " + f.m + "월 평균 " + fmt1(f.histAvgU) + "㎥";
+    if (f.empty) {
+      $("bbMonth").textContent = "이번 달";
+      $("bbUse").textContent = "검침 기록 없음";
+      $("bbStdMain").innerHTML = fmtInt(f.bill) + "<small>원</small>";
+      $("bbStdSub").innerHTML = "실적 평균";
+      $("bbWelfMain").innerHTML = fmtInt(f.welf) + "<small>원</small>";
+      $("bbWelfSub").innerHTML = "장애인 감면 반영";
+      return;
+    }
+    $("bbMonth").textContent = String(f.y).slice(2) + "년 " + f.m + "월";
+    $("bbUse").textContent = mdDot(f.startDate) + "~" + mdDot(f.endDate) + " · " + f.len + "일";
     $("bbStdMain").innerHTML = fmtInt(f.bill) + "<small>원</small>";
-    $("bbStdSub").innerHTML = f.mode === "reading"
-      ? "검침 " + f.nReadings + "건 기준"
-      : "검침 없이 실적 평균";
+    $("bbStdSub").innerHTML = "예상 " + fmt1(f.usage) + "㎥" + (f.mode === "reading" ? " · 검침 " + (f.nReadings + 1) + "건" : "");
     $("bbWelfMain").innerHTML = fmtInt(f.welf) + "<small>원</small>";
     $("bbWelfSub").innerHTML = "표준보다 " + fmtInt(f.bill - f.welf) + "<small>원</small> 적음";
   }
@@ -693,52 +819,94 @@
       var d = f.lastYear.u ? (f.usage - f.lastYear.u) / f.lastYear.u * 100 : 0;
       var cls = d >= 0 ? "up" : "down";
       var sign = d >= 0 ? "+" : "";
-      parts.push("작년 " + f.m + "월 <b>" + fmtInt(f.lastYear.u) + "㎥</b> · " + fmtInt(f.lastYear.b) + "원 <span class=\"" + cls + "\">(" + sign + d.toFixed(0) + "%)</span>");
+      parts.push("작년 " + f.m + "월분 <b>" + fmtInt(f.lastYear.u) + "㎥</b> · " + fmtInt(f.lastYear.b) + "원 <span class=\"" + cls + "\">(" + sign + d.toFixed(0) + "%)</span>");
     }
     if (f.prevYear) parts.push("재작년 <b>" + fmtInt(f.prevYear.u) + "㎥</b> · " + fmtInt(f.prevYear.b) + "원");
     return parts.join(" &nbsp;·&nbsp; ");
   }
 
+  function kindSeg(id, sel) {
+    sel = sel || "중간점검";
+    return '<div class="field wide"><label>기록 종류</label><div class="seg" id="' + id + '">' +
+      '<button type="button" data-kind="중간점검" class="' + (sel === "중간점검" ? "on" : "") + '">중간점검</button>' +
+      '<button type="button" data-kind="자가검침" class="' + (sel === "자가검침" ? "on" : "") + '">정기 자가검침</button>' +
+      "</div></div>";
+  }
+
+  function dailyTable(f) {
+    var readOf = {};
+    (f.knots || []).forEach(function (k) { readOf[k.date] = k; });
+    var h = '<div class="tbl-scroll"><table class="tbl-day"><thead><tr><th>날짜</th><th>사용 ㎥</th><th>누계 ㎥</th><th>지침 ㎥</th><th>구분</th></tr></thead><tbody>';
+    f.daily.forEach(function (x) {
+      var k = readOf[x.date];
+      var kind = k ? (isBillNote(k.note) ? "자가검침" : "중간점검") : "";
+      h += "<tr" + (k ? ' class="row-read"' : "") + "><td>" + mdSlash(x.date) + "</td><td>" + fmt1(x.u) + "</td><td>" + fmt1(x.cum) + "</td><td>" +
+        (k ? fmtNum(k.reading) : "—") + "</td><td>" +
+        (kind ? '<span class="kind-pill' + (kind === "자가검침" ? "" : " mid") + '">' + kind + "</span>" : (x.fc ? '<span class="fc-mark">예상</span>' : "")) +
+        "</td></tr>";
+    });
+    h += "</tbody></table></div>";
+    h += '<div class="hint compact" style="margin-top:6px">‘지침’은 그날 계량기 숫자를 넣은 날만 채워져. ‘예상’은 그 구간 일평균으로 채운 값이야.</div>';
+    return h;
+  }
+
   function renderForecast(f, now) {
-    var ev = f.mode === "reading" ? "검침 " + f.nReadings + "건 기준"
-      : (f.mode === "one" ? "검침 1건 · 실적 평균으로 계산" : "24·25년 " + f.m + "월 평균 기준");
-    var dailyAvg = f.mode === "reading" && f.segAvg != null ? f.segAvg : f.usage / f.dim;
-    var left = f.dim - f.todayDay;
     var html = "";
+    if (f.empty) {
+      return '<div class="card"><div class="sec-head"><h2>' + (now.getMonth() + 1) + "월 예상</h2></div>" +
+        '<div class="empty">검침 기록이 아직 없어. 검침기록 탭에서 계량기 지침을 한 번 넣어 봐.</div></div>';
+    }
+    var ev = f.mode === "reading" ? "검침 " + (f.nReadings + 1) + "건 기준" : "직전 검침 · " + f.m + "월 실적";
+    var dailyAvg = f.segAvg != null ? f.segAvg : (f.len ? f.usage / f.len : 0);
+    var leftTxt = f.left > 0 ? "남은 " + f.left + "일" : "주기 마감";
+
     html += '<div class="card">';
-    html += '<div class="sec-head"><h2>' + f.m + "월 예상</h2><div class=\"head-actions\"><span class=\"badge\">" + ev + '</span><button class="mini-btn" data-act="add" type="button">+ 검침 입력</button></div></div>';
+    html += '<div class="sec-head"><h2>' + String(f.y).slice(2) + "년 " + f.m + "월 예상</h2>" +
+      '<div class="head-actions"><span class="badge">11일 검침 기준</span><button class="mini-btn" data-act="add" type="button">+ 검침 입력</button></div></div>';
+    html += '<div class="cycle-line"><span>검침 주기</span><b>' + mdDot(f.startDate) + " ~ " + mdDot(f.endDate) + "</b><span>· " + f.len + "일</span>" +
+      '<span class="muted">· 직전 자가검침 ' + mdDot(f.startReadingDate) + " " + fmtInt(f.startReading) + "㎥" +
+      (f.overdue ? ' · <b class="warn">마감 지남</b>' : "") + "</span></div>";
     html += '<div class="fc-grid">';
-    html += '<div class="fc-box"><div class="fc-k">월말 예상 사용량</div><div class="fc-v">' + fmt1(f.usage) + '<small>㎥</small></div><div class="fc-s">' +
-      (f.mode === "reading" ? "구간 일평균 " + fmt2(f.segAvg) + " ㎥/일 · 남은 " + left + "일" : "일평균 " + fmt2(dailyAvg) + " ㎥/일 가정") + "</div></div>";
-    html += '<div class="fc-box hl"><div class="fc-k">월말 예상 요금</div><div class="fc-v">' + fmtInt(f.bill) + '<small>원</small></div><div class="fc-s">' +
+    html += '<div class="fc-box"><div class="fc-k">주기 예상 사용량</div><div class="fc-v">' + fmt1(f.usage) + '<small>㎥</small></div><div class="fc-s">' +
+      (f.mode === "reading" ? "일평균 " + fmt2(dailyAvg) + " ㎥/일 · " + leftTxt : "일평균 " + fmt2(dailyAvg) + " ㎥/일 가정 · " + leftTxt) + "</div></div>";
+    html += '<div class="fc-box hl"><div class="fc-k">주기 예상 요금</div><div class="fc-v">' + fmtInt(f.bill) + '<small>원</small></div><div class="fc-s">' +
       (f.mode === "reading" ? "지금까지 " + fmt1(f.usedSoFar) + "㎥" : "검침 전 · 실적 평균") + "</div></div>";
     html += "</div>";
     if (cmpLine(f)) html += '<div class="cmp-line">' + cmpLine(f) + "</div>";
+    if (f.prev) {
+      html += '<div class="prev-line">지난 주기 <b>' + mdDot(f.prev.startDate) + " ~ " + mdDot(f.prev.endDate) + "</b> · " + f.prev.len + "일 · " +
+        fmt1(f.prev.usage) + "㎥ · " + (f.prev.bill != null ? (f.prev.est ? "추정 " : "청구 ") + fmtInt(f.prev.bill) + "원" : "청구 전") +
+        ' <span class="pl-ym">(' + (+f.prev.ym.slice(5, 7)) + "월분)</span></div>";
+    }
     html += "</div>";
 
-    html += '<div class="card"><div class="sec-head"><h2>일별 사용량</h2><span class="unit">단위 ㎥</span></div>' +
-      '<div class="legend"><span><i class="sq" style="background:var(--mint)"></i>검침 구간</span><span><i class="sq" style="background:var(--mint-soft);border:1px solid var(--mint)"></i>예상</span><span><i class="dash"></i>일평균</span></div>' +
-      '<div class="chart-wrap" data-zoom="일별 사용량">' + svgDaily(f, now) + "</div>" +
-      '<div class="hint compact">검침 두 날짜의 차이를 일평균으로 이어 월말까지 채웠어. 요금은 24~26년 같은 달 실적을 보간해서 낸 추정치야.</div></div>';
+    html += '<div class="card"><div class="sec-head"><h2>일별 사용량</h2><span class="unit">' + mdDot(f.startDate) + " ~ " + mdDot(f.endDate) + " · ㎥</span></div>" +
+      '<div class="legend"><span><i class="sq" style="background:var(--mint)"></i>검침 구간</span><span><i class="sq" style="background:var(--mint-soft);border:1px solid var(--mint)"></i>예상</span><span><i class="dash"></i>일평균</span><span><i class="dot" style="background:var(--ember)"></i>지침 입력일</span></div>' +
+      '<div class="chart-wrap" data-zoom="일별 사용량">' + svgDaily(f) + "</div>" +
+      '<div class="hint compact">' + mdDot(f.startReadingDate) + " 자가검침(" + fmtInt(f.startReading) + "㎥)부터 " + mdDot(f.endDate) + "까지 " + f.len + "일이 " + f.m + "월분 청구 기간이야. 중간 지침을 넣으면 그 구간 일평균으로 남은 날을 채워. 요금은 같은 달 실적을 보간한 추정치.</div>" +
+      '<button class="mini-btn wide" data-act="toggle-daily" type="button">' + (SHOW_DAILY ? "일별 표 접기" : "일별 표 보기 · 날짜·지침까지") + "</button>" +
+      (SHOW_DAILY ? dailyTable(f) : "") + "</div>";
 
-    if (f.nReadings <= 1) {
+    if (f.mode !== "reading") {
       html += '<div class="card"><div class="sec-head"><h2>검침 지침 넣기</h2><span class="unit">계량기 ㎥</span></div>' +
-        '<p class="lead">계량기 지침을 넣으면 그날까지 쓴 양과 월말 예상이 바로 바뀌어. 11~15일 사이 자가검침 때 한 번만 넣으면 돼.</p>' +
+        '<p class="lead">계량기 지침을 넣으면 직전 자가검침(' + mdDot(f.startReadingDate) + ')부터의 일평균으로 ' + mdDot(f.endDate) + '까지 채워서 예상이 바로 바뀌어.</p>' +
         '<div class="form">' +
         '<div class="field"><label for="qDate">검침일</label><input type="date" id="qDate" value="' + dateStr(now) + '"></div>' +
         '<div class="field"><label for="qReading">지침 (㎥)</label><input type="number" inputmode="decimal" step="0.001" min="0" id="qReading" placeholder="예: 1234.567"></div>' +
-        '<div class="field wide"><label for="qNote">메모 (선택)</label><input type="text" id="qNote" placeholder="예: 자가검침 입력분"></div>' +
+        kindSeg("qKind", QKIND) +
+        '<div class="field wide"><label for="qNote">메모 (선택)</label><input type="text" id="qNote" placeholder="예: 사진 보고 등록"></div>' +
         "</div>" +
         '<button class="btn-main" data-act="save-quick" type="button">저장</button>' +
-        '<div class="ref-line">' + (f.entries.length ? "직전 검침 <b>" + f.entries[f.entries.length - 1].date.slice(5).replace("-", ".") + " · " +
-          f.entries[f.entries.length - 1].reading.toLocaleString("ko-KR") + "㎥</b> → 오늘 지침을 넣으면 그 사이 일평균으로 계산해.<br>" : "") +
-          "참고 · 24·25년 " + f.m + "월 평균 <b>" + fmt1(f.histAvgU) + "㎥</b> / <b>" + fmtInt(f.histAvgB) + "원</b></div></div>";
+        '<div class="ref-line">직전 검침 <b>' + mdDot(f.startReadingDate) + " · " + fmtInt(f.startReading) + "㎥</b> → 이 지침과의 일수로 일평균을 내.<br>" +
+        "톡 사진에 <b>‘자가검침’</b>이라고 쓰면 월 마감, 사진만 보내면 중간점검 — 앱에서도 같은 기준이야.<br>" +
+        "참고 · " + f.m + "월 실적 평균 <b>" + fmt1(f.histAvgU) + "㎥</b> / <b>" + fmtInt(f.histAvgB) + "원</b></div></div>";
     } else {
-      var recent = f.inM.slice().sort(function (a, b) { return b.rel - a.rel; }).slice(0, 2);
-      html += '<div class="card"><div class="sec-head"><h2 class="sm">최근 검침</h2><button class="mini-btn" data-act="tab" data-tab="readings" type="button">전체 기록</button></div>';
+      var recent = f.knots.slice().sort(function (a, b) { return b.rel - a.rel; }).slice(0, 3);
+      html += '<div class="card"><div class="sec-head"><h2 class="sm">이번 주기 검침</h2><button class="mini-btn" data-act="tab" data-tab="readings" type="button">기록 표</button></div>';
       recent.forEach(function (e) {
-        html += '<div class="rrow"><div class="rr-d">' + e.date.slice(5).replace("-", ".") + '</div><div class="rr-main"><div class="rr-v">' + e.reading.toLocaleString("ko-KR", { minimumFractionDigits: 0, maximumFractionDigits: 3 }) + '<small>㎥</small></div>' +
-          (e.note ? '<div class="rr-note">' + esc(e.note) + "</div>" : "") + "</div><div></div><div></div></div>";
+        var kind = isBillNote(e.note) ? "자가검침" : "중간점검";
+        html += '<div class="rrow"><div class="rr-d">' + mdDot(e.date) + '</div><div class="rr-main"><div class="rr-v">' + fmtNum(e.reading) + '<small>㎥</small></div>' +
+          (e.note ? '<div class="rr-note">' + esc(e.note) + "</div>" : "") + '</div><div class="rr-u"><span class="kind-pill' + (kind === "자가검침" ? "" : " mid") + '">' + kind + "</span></div><div></div></div>";
       });
       html += "</div>";
     }
@@ -791,81 +959,89 @@
     html += '<div class="chart-wrap" data-zoom="월별 청구금액">' + svgBars(billSeries, labels) + "</div>";
     html += '<div class="tbl-scroll"><table><thead><tr><th>연도</th>' + mHeaders + '<th class="sum-col">합계</th></tr></thead><tbody>' + rows("bill") + "</tbody></table></div>";
     html += '<div class="c-legend"><span><i class="c-dot" style="background:#b91c1c"></i>15만원↑</span><span><i class="c-dot" style="background:#f472b6"></i>10~15만</span><span><i class="c-dot" style="background:#2563eb"></i>5~10만</span><span><i class="c-dot" style="background:#16a34a"></i>5만 미만</span></div>';
-    html += '<div class="hint compact">숫자 색은 위 고정 구간 그대로야 — 해가 바뀌어도 기준은 같아. 26년 12월은 아직 실적이 없어 비어 있어.</div></div>';
+    html += '<div class="hint compact">숫자 색은 위 고정 구간 그대로야 — 해가 바뀌어도 기준은 같아. 이 표의 월은 고지서 기준(예: 12월분 = 11.12~12.11 검침 주기)이라, 26년 12월분은 고지된 뒤 채워져.</div></div>';
     return html;
   }
 
-  function groupReadings() {
+  function splitNote(note) {
+    var n = String(note || "");
+    var kind = /자가검침/.test(n) ? "자가검침" : (/중간점검/.test(n) ? "중간점검" : "");
+    var memo = n.replace(/^\s*(자가검침|중간점검)\s*[·,:;\-]?\s*/, "");
+    return { kind: kind, memo: memo };
+  }
+  function composeNote(kind, memo) {
+    var m = String(memo || "").trim();
+    if (!kind) return m;
+    return m ? kind + " · " + m : kind;
+  }
+  function segKind(id) {
+    var seg = $(id);
+    var on = seg ? seg.querySelector("button.on") : null;
+    return on ? on.dataset.kind : (id === "fKind" ? FKIND : QKIND);
+  }
+
+  /* 검침 기록 → 표 한 줄씩 (최근 것이 위) */
+  function readingRows() {
     var list = Object.keys(DATA.readings || {}).map(function (k) {
       var v = DATA.readings[k] || {};
       var r = Number(v.reading);
       if (!isFinite(r)) return null;
-      return { date: k, rel: dayNum(k), reading: r, note: v.note || "" };
-    }).filter(Boolean).sort(function (a, b) { return a.rel - b.rel || a.date.localeCompare(b.date); });
-    var diff = {};
-    list.forEach(function (e, i) { diff[e.date] = i > 0 ? e.reading - list[i - 1].reading : null; });
-    var groups = [];
-    var idxOf = {};
-    list.forEach(function (e, i) { idxOf[e.date] = i; });
-    list.forEach(function (e) {
+      return { date: k, n: dayNum(k), reading: r, note: v.note || "", kind: isBillNote(v.note) ? "자가검침" : "중간점검" };
+    }).filter(Boolean).sort(function (a, b) { return a.n - b.n || a.date.localeCompare(b.date); });
+    return list.map(function (e, i) {
+      var prev = i > 0 ? list[i - 1] : null;
       var ym = e.date.slice(0, 7);
-      if (!groups.length || groups[groups.length - 1].ym !== ym) groups.push({ ym: ym, items: [] });
-      groups[groups.length - 1].items.push({ e: e, diff: diff[e.date] });
-    });
-    // 그 달 사용량 = 그 달 마지막 지침 - 그 앞(전 달 마지막) 지침
-    groups.forEach(function (g) {
-      var firstIdx = idxOf[g.items[0].e.date];
-      var lastIdx = idxOf[g.items[g.items.length - 1].e.date];
-      g.used = firstIdx > 0 ? list[lastIdx].reading - list[firstIdx - 1].reading : null;
-      g.prevDate = firstIdx > 0 ? list[firstIdx - 1].date : "";
-    });
-    return groups.slice().reverse();
+      var mrow = DATA.monthly[ym] || null;
+      return {
+        date: e.date, reading: e.reading, note: e.note, kind: e.kind, ym: ym,
+        days: prev ? (e.n - prev.n) : null,
+        diff: prev ? round1(e.reading - prev.reading) : null,
+        bill: e.kind === "자가검침" && mrow ? Number(mrow.bill) : null
+      };
+    }).reverse();
   }
 
   function renderReadings(now) {
     var html = "";
+    var ed = EDIT_DATE && DATA.readings[EDIT_DATE] ? DATA.readings[EDIT_DATE] : null;
+    var sn = ed ? splitNote(ed.note) : { kind: "", memo: "" };
+    var fk = ed ? (sn.kind || FKIND) : FKIND;
     html += '<div class="card"><div class="sec-head"><h2>' + (EDIT_DATE ? "검침 수정" : "검침 입력") + '</h2><span class="unit">계량기 ㎥</span></div>';
-    if (EDIT_DATE) html += '<div class="edit-tag"><span>' + EDIT_DATE + " 기록을 고치는 중</span><button data-act=\"cancel-edit\" type=\"button\">그만두기</button></div>";
+    if (EDIT_DATE) html += '<div class="edit-tag"><span>' + EDIT_DATE + " 기록을 고치는 중</span>" +
+      '<span class="et-btns"><button data-act="cancel-edit" type="button">그만두기</button>' +
+      '<button class="del-link" data-act="del" data-date="' + EDIT_DATE + '" type="button">지우기</button></span></div>';
     html += '<div class="form">' +
       '<div class="field"><label for="fDate">검침일</label><input type="date" id="fDate" value="' + (EDIT_DATE || dateStr(now)) + '"></div>' +
-      '<div class="field"><label for="fReading">지침 (㎥)</label><input type="number" inputmode="decimal" step="0.001" min="0" id="fReading" placeholder="예: 1234.567" value="' + (EDIT_DATE && DATA.readings[EDIT_DATE] ? esc(DATA.readings[EDIT_DATE].reading) : "") + '"></div>' +
-      '<div class="field wide"><label for="fNote">메모 (선택)</label><input type="text" id="fNote" placeholder="예: 자가검침 · 사진 보고 등록" value="' + (EDIT_DATE && DATA.readings[EDIT_DATE] ? esc(DATA.readings[EDIT_DATE].note || "") : "") + '"></div>' +
+      '<div class="field"><label for="fReading">지침 (㎥)</label><input type="number" inputmode="decimal" step="0.001" min="0" id="fReading" placeholder="예: 1234.567" value="' + (ed ? esc(ed.reading) : "") + '"></div>' +
+      kindSeg("fKind", fk) +
+      '<div class="field wide"><label for="fNote">메모 (선택)</label><input type="text" id="fNote" placeholder="예: 사진 보고 등록" value="' + (ed ? esc(sn.memo) : "") + '"></div>' +
       "</div>";
     html += '<button class="btn-main" data-act="save-form" type="button">' + (EDIT_DATE ? "수정 저장" : "저장") + "</button>";
-    html += '<div class="ref-line">지침은 계량기 앞면 숫자 그대로 넣으면 돼. 사진을 톡으로 보내면 스마트가 대신 넣어 주기도 해.</div>';
+    html += '<div class="ref-line">계량기 앞면 숫자 그대로 넣으면 돼.<br>톡 사진에 <b>‘자가검침’</b>이라고 쓰면 월 마감, 사진만 보내면 중간점검 — 앱에서도 같은 기준이야.</div>';
     html += "</div>";
 
-    var groups = groupReadings();
-    var LIMIT = 6;
-    var shown = SHOW_ALL ? groups : groups.slice(0, LIMIT);
-    html += '<div class="card"><div class="sec-head"><h2>검침 기록</h2><span class="unit">' + groups.reduce(function (s, g) { return s + g.items.length; }, 0) + "건</span></div>";
-    if (!groups.length) {
-      html += '<div class="empty">아직 기록이 없어. 위에 지침을 한 번 넣어 봐.</div>';
-    }
-    shown.forEach(function (g) {
-      var asc = g.items.slice().reverse();
-      var ym = g.ym;
-      var fact = DATA.monthly[ym] || null;
-      var used = g.used;
-      var subBits = [];
-      if (used != null) subBits.push("사용 " + fmt1(used) + "㎥");
-      if (fact) subBits.push("청구 " + fmtInt(fact.bill) + "원");
-      html += '<div class="rgroup"><div class="rg-head"><span>' + ym.slice(0, 4) + "년 " + (+ym.slice(5, 7)) + "월</span><span class=\"rg-sub\">" + (subBits.join(" · ") || "—") + "</span></div>";
-      g.items.forEach(function (it) {
-        var e = it.e;
-        var d = it.diff;
-        var dTxt = d == null ? "" : (d >= 0 ? "+" : "") + fmt1(d) + "㎥";
-        html += '<div class="rrow row-tap" data-act="edit" data-date="' + e.date + '"><div class="rr-d">' + e.date.slice(5).replace("-", ".") + "</div><div class=\"rr-main\"><div class=\"rr-v\">" +
-          e.reading.toLocaleString("ko-KR", { maximumFractionDigits: 3 }) + '<small>㎥</small></div>' +
-          (e.note ? '<div class="rr-note">' + esc(e.note) + "</div>" : "") + '</div><div class="rr-u' + (d == null ? " muted" : "") + '">' + (dTxt || "—") + "</div>" +
-          '<button class="rr-del" data-act="del" data-date="' + e.date + '" type="button">✕</button></div>';
-      });
-      html += "</div>";
+    var rows = readingRows();
+    var LIMIT = 12;
+    var shown = SHOW_ALL ? rows : rows.slice(0, LIMIT);
+    html += '<div class="card"><div class="sec-head"><h2>검침 기록 표</h2><span class="unit">' + rows.length + "건 · 줄을 누르면 수정</span></div>";
+    html += '<div class="tbl-scroll"><table class="tbl-read"><thead><tr><th>연월</th><th>검침일</th><th>지침 ㎥</th><th>사용 ㎥</th><th>청구액</th><th>구분</th></tr></thead><tbody>';
+    shown.forEach(function (r) {
+      var memo = splitNote(r.note).memo;
+      html += '<tr class="row-tap" data-act="edit" data-date="' + r.date + '">' +
+        "<td>" + r.ym.slice(2, 4) + "." + r.ym.slice(5) + "</td>" +
+        "<td>" + mdDot(r.date) + (memo ? '<div class="rr-note">' + esc(memo.length > 9 ? memo.slice(0, 9) + "…" : memo) + "</div>" : "") + "</td>" +
+        "<td>" + fmtNum(r.reading) + "</td>" +
+        "<td>" + (r.diff == null ? "—" : fmt1(r.diff)) + "</td>" +
+        "<td>" + (r.bill != null ? fmtInt(r.bill) : "—") + "</td>" +
+        '<td><span class="kind-pill' + (r.kind === "자가검침" ? "" : " mid") + '">' + r.kind + "</span></td>" +
+        '</tr>';
     });
-    if (groups.length > LIMIT) {
-      html += '<button class="mini-btn" data-act="toggle-all" type="button" style="margin-top:9px">' +
-        (SHOW_ALL ? "최근 6개월만 보기" : "이전 기록 모두 보기 (" + (groups.length - LIMIT) + "개월)") + "</button>";
+    html += "</tbody></table></div>";
+    if (rows.length > LIMIT) {
+      html += '<button class="mini-btn wide" data-act="toggle-all" type="button" style="margin-top:9px">' +
+        (SHOW_ALL ? "최근 12건만 보기" : "이전 기록 모두 보기 (" + (rows.length - LIMIT) + "건 더)") + "</button>";
     }
+    html += '<div class="hint compact" style="margin-top:7px">청구액은 그 검침일이 마감한 달(예: 11.11 검침 → 11월분)의 실제 고지 금액이야. 중간점검은 청구액이 없어.</div>';
     html += "</div>";
     return html;
   }
@@ -877,7 +1053,7 @@
   function render() {
     var now = new Date();
     LAST_SIG = dataSig();
-    var f = computeMonth(now);
+    var f = computeCycle(now);
     renderBand(f);
     document.querySelectorAll("#mainTabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === ACTIVE); });
     var c = $("content");
@@ -885,7 +1061,7 @@
     else if (ACTIVE === "readings") c.innerHTML = renderReadings(now);
     else c.innerHTML = renderForecast(f, now);
     $("foot").textContent = "청구 실적 · 서울도시가스 2024.1~2026.11 · " + (DATA.updated ? "기준 " + DATA.updated + " · " : "") +
-      "예상 요금은 같은 달 실적 보간 추정치 · v2026.12.11b";
+      "청구 주기 = 직전 자가검침일 ~ 다음 달 11일 · 예상 요금은 같은 달 실적 보간 추정치 · v2026.12.11c";
     bindZoom();
   }
 
@@ -897,10 +1073,10 @@
     return v === "" ? NaN : Number(v);
   }
 
-  async function saveFrom(dateId, readId, noteId) {
+  async function saveFrom(dateId, readId, noteId, kindId) {
     var date = $(dateId) ? $(dateId).value : "";
     var reading = parseNum(readId);
-    var note = $(noteId) ? String($(noteId).value || "").trim() : "";
+    var note = composeNote(segKind(kindId), $(noteId) ? String($(noteId).value || "").trim() : "");
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast("검침일을 넣어 줘"); return; }
     if (!isFinite(reading) || reading < 0) { toast("계량기 지침을 숫자로 넣어 줘"); return; }
     if (EDIT_DATE && date !== EDIT_DATE) {
@@ -924,13 +1100,18 @@
     } else if (act === "tab") {
       ACTIVE = t.dataset.tab; sessionStorage.setItem("gas_tab", ACTIVE); render();
     } else if (act === "save-quick") {
-      saveFrom("qDate", "qReading", "qNote");
+      saveFrom("qDate", "qReading", "qNote", "qKind");
+    } else if (act === "toggle-daily") {
+      SHOW_DAILY = !SHOW_DAILY;
+      sessionStorage.setItem("gas_daily", SHOW_DAILY ? "1" : "0");
+      render();
     } else if (act === "save-form") {
-      saveFrom("fDate", "fReading", "fNote");
+      saveFrom("fDate", "fReading", "fNote", "fKind");
     } else if (act === "cancel-edit") {
       EDIT_DATE = null; render();
     } else if (act === "edit") {
       EDIT_DATE = t.dataset.date; ACTIVE = "readings";
+      FKIND = splitNote((DATA.readings[EDIT_DATE] || {}).note).kind || FKIND;
       sessionStorage.setItem("gas_tab", ACTIVE);
       render();
       var fr = $("fReading"); if (fr) { fr.focus(); }
@@ -948,6 +1129,15 @@
       }
       writeReading(t.dataset.date, null, "", true);
     }
+  });
+
+  document.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest(".seg button") : null;
+    if (!b) return;
+    var seg = b.parentElement;
+    Array.prototype.forEach.call(seg.querySelectorAll("button"), function (x) { x.classList.toggle("on", x === b); });
+    if (seg.id === "qKind") QKIND = b.dataset.kind;
+    else if (seg.id === "fKind") FKIND = b.dataset.kind;
   });
 
   document.querySelectorAll("#mainTabs button").forEach(function (b) {
