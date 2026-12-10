@@ -644,6 +644,7 @@
       const KEY_PREFIX = "kyle_pending_done_";
       const FILTER_KEY = "kyle_pending_undone_only";
       const MIGRATED_KEY = "kyle_pending_sync_migrated";
+      const QUEUE_KEY = "kyle_pending_queue";
       const POLL_MS = 15000;
 
       let activeCat = "all";
@@ -686,7 +687,13 @@
         }
         if (state === "err") {
           syncTag.classList.add("err");
-          syncTag.textContent = "⚠️ 연결 안 됨 · 마지막 상태로 표시";
+          syncTag.textContent = "⚠️ 연결 안 됨 · 눌러서 다시 시도";
+          return;
+        }
+        if (state === "pending") {
+          syncTag.classList.add("busy");
+          const waiting = readQueue().length;
+          syncTag.textContent = "⏳ " + waiting + "건 전송 대기 중 · 눌러서 다시 시도";
           return;
         }
         const d = new Date();
@@ -762,6 +769,37 @@
         return (d.done && typeof d.done === "object") ? d.done : null;
       }
 
+      /* 네트워크·내 컴퓨터가 잠깐 끊겨 저장이 안 되면, 그 변경을 여기 쌓아 두고 다음 동기화 때 보낸다. */
+      function readQueue() {
+        try {
+          const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]");
+          return Array.isArray(q) ? q.filter(function (o) { return o && typeof o.id === "string"; }) : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function writeQueue(q) {
+        if (!q.length) localStorage.removeItem(QUEUE_KEY);
+        else localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+      }
+
+      function queuePut(id, val) {
+        const q = readQueue().filter(function (o) { return o.id !== id; });
+        q.push({ id: id, done: !!val });
+        writeQueue(q);
+      }
+
+      async function flushQueue() {
+        const q = readQueue();
+        if (!q.length) return;
+        const rest = [];
+        for (let i = 0; i < q.length; i++) {
+          try { await pushToggle(q[i].id, q[i].done); } catch (e) { rest.push(q[i]); }
+        }
+        writeQueue(rest);
+      }
+
       function localDoneIds() {
         const out = [];
         cards.forEach(function (card) {
@@ -791,13 +829,18 @@
         syncing = true;
         setSync("busy");
         try {
+          await flushQueue();
           let map = await loadMap();
           map = await ensureMigrated(map);
+          // 아직 못 보낸 변경은 화면에서 그대로 유지한다.
+          readQueue().forEach(function (o) {
+            if (o.done) map[o.id] = true; else delete map[o.id];
+          });
           applyServer(map);
           lastSync = Date.now();
-          setSync("ok");
+          setSync(readQueue().length ? "pending" : "ok");
         } catch (e) {
-          setSync("err");
+          setSync(readQueue().length ? "pending" : "err");
         } finally {
           syncing = false;
           render();
@@ -845,8 +888,7 @@
         const btn = card.querySelector(".check-btn");
         btn.addEventListener("click", function () {
           const id = card.dataset.id;
-          const prev = !!isDone(id);
-          const next = !prev;
+          const next = !isDone(id);
 
           // 먼저 화면을 바꾸고(Firebase 응답을 기다리지 않음) 곧바로 저장한다.
           setLocal(id, next);
@@ -868,11 +910,12 @@
             if (ok) {
               if (serverMap) applyServer(serverMap);
               lastSync = Date.now();
-              setSync("ok");
+              setSync(readQueue().length ? "pending" : "ok");
             } else {
-              setLocal(id, prev);   // 저장 실패 — 원래대로 되돌리고 알린다.
-              setSync("err");
-              toast("저장이 안 됐어요. 인터넷을 확인하고 다시 눌러 주세요.");
+              // 저장이 안 되면 그 변경을 쌓아 두고 다음 동기화 때 보낸다(누른 것은 잃지 않는다).
+              queuePut(id, next);
+              setSync("pending");
+              toast("지금은 서버에 못 보냈어요. 기억해 두었다가 연결되면 보낼게요.");
             }
             render();
           })();
@@ -894,6 +937,11 @@
       });
 
       /* ---------- 최신 상태 다시 받기 ---------- */
+      if (syncTag) {
+        syncTag.style.cursor = "pointer";
+        syncTag.addEventListener("click", function () { sync(true); });
+      }
+
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "visible") sync(false);
       });
