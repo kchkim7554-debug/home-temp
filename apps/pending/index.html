@@ -364,10 +364,10 @@
     .topbar-btns { display: flex; gap: 6px; flex-shrink: 0; }
     .item-link[data-prompt] { cursor: pointer; }
     .toast {
-      position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+      position: fixed; left: 50%; bottom: calc(120px + env(safe-area-inset-bottom)); transform: translateX(-50%);
       background: rgba(14, 32, 29, 0.94); color: #ffffff; font-size: 13px; font-weight: 700; line-height: 1.4;
       padding: 11px 16px; border-radius: 14px; opacity: 0; pointer-events: none;
-      transition: opacity 0.2s ease; z-index: 70; max-width: 88vw; text-align: center;
+      transition: opacity 0.2s ease; z-index: 80; max-width: 88vw; text-align: center;
     }
     .toast.show { opacity: 1; }
     .sheet { position: fixed; inset: 0; background: rgba(10, 40, 36, 0.45); display: none; z-index: 60; align-items: flex-end; }
@@ -401,7 +401,7 @@
       <div class="topbar-row">
         <div class="title-wrap">
           <h1>✅ 카일 미완료 · 대기 보드</h1>
-          <div class="sub">체크하면 회색 · 항목을 누르면 스마트와 바로 이어져요</div>
+          <div class="sub">체크하면 회색 · 항목을 누르면 보낼 문구가 복사돼요</div>
         </div>
         <div class="topbar-btns">
           <button id="installBtn" class="filter-btn" type="button" hidden>📲 설치</button>
@@ -610,7 +610,7 @@
     </div>
   </div>
 
-  <script>window.PWA_APP_VERSION = "20261211a";</script>
+  <script>window.PWA_APP_VERSION = "20261211b";</script>
   <script>
     (function () {
       const KEY_PREFIX = "kyle_pending_done_";
