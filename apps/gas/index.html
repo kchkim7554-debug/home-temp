@@ -1206,7 +1206,7 @@
     if (!ib) return;
     var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
     /* 피클 미니앱 안에서는 설치 버튼이 할 일이 없다 (pwa.js 가 있는 바탕화면 PWA 에서만 보인다) */
-    var hasPwa = !!document.querySelector('script[src="pwa.js"]');
+    var hasPwa = !!document.querySelector('link[rel="manifest"]');
     if (standalone || !hasPwa) { ib.hidden = true; return; }
     ib.hidden = false;
     ib.onclick = function () {
