@@ -1,0 +1,33 @@
+{
+  "name": "우리집 전기",
+  "short_name": "우리집 전기",
+  "lang": "ko",
+  "description": "EMIS 전력 사용량과 예상요금을 당월예상·시간별·월별·일별로 보여 줍니다.",
+  "id": "/home-temp/apps/electric/",
+  "start_url": "/home-temp/apps/electric/",
+  "scope": "/home-temp/apps/electric/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f6f5",
+  "theme_color": "#0d9488",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
