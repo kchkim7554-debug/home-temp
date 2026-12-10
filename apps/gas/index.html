@@ -344,6 +344,7 @@
   var DATA = { monthly: {}, readings: {}, updated: "" };
   var ACTIVE = sessionStorage.getItem("gas_tab") || "forecast";
   var EDIT_DATE = null;
+  var SHOW_ALL = sessionStorage.getItem("gas_all") === "1";
   var busy = false;
   var PENDING_RENDER = false;
   var LAST_SIG = "";
@@ -729,7 +730,9 @@
         '<div class="field wide"><label for="qNote">메모 (선택)</label><input type="text" id="qNote" placeholder="예: 자가검침 입력분"></div>' +
         "</div>" +
         '<button class="btn-main" data-act="save-quick" type="button">저장</button>' +
-        '<div class="ref-line">참고 · 24·25년 ' + f.m + "월 평균 <b>" + fmt1(f.histAvgU) + "㎥</b> / <b>" + fmtInt(f.histAvgB) + "원</b></div></div>";
+        '<div class="ref-line">' + (f.entries.length ? "직전 검침 <b>" + f.entries[f.entries.length - 1].date.slice(5).replace("-", ".") + " · " +
+          f.entries[f.entries.length - 1].reading.toLocaleString("ko-KR") + "㎥</b> → 오늘 지침을 넣으면 그 사이 일평균으로 계산해.<br>" : "") +
+          "참고 · 24·25년 " + f.m + "월 평균 <b>" + fmt1(f.histAvgU) + "㎥</b> / <b>" + fmtInt(f.histAvgB) + "원</b></div></div>";
     } else {
       var recent = f.inM.slice().sort(function (a, b) { return b.rel - a.rel; }).slice(0, 2);
       html += '<div class="card"><div class="sec-head"><h2 class="sm">최근 검침</h2><button class="mini-btn" data-act="tab" data-tab="readings" type="button">전체 기록</button></div>';
@@ -802,12 +805,21 @@
     var diff = {};
     list.forEach(function (e, i) { diff[e.date] = i > 0 ? e.reading - list[i - 1].reading : null; });
     var groups = [];
-    list.slice().reverse().forEach(function (e) {
+    var idxOf = {};
+    list.forEach(function (e, i) { idxOf[e.date] = i; });
+    list.forEach(function (e) {
       var ym = e.date.slice(0, 7);
       if (!groups.length || groups[groups.length - 1].ym !== ym) groups.push({ ym: ym, items: [] });
       groups[groups.length - 1].items.push({ e: e, diff: diff[e.date] });
     });
-    return groups;
+    // 그 달 사용량 = 그 달 마지막 지침 - 그 앞(전 달 마지막) 지침
+    groups.forEach(function (g) {
+      var firstIdx = idxOf[g.items[0].e.date];
+      var lastIdx = idxOf[g.items[g.items.length - 1].e.date];
+      g.used = firstIdx > 0 ? list[lastIdx].reading - list[firstIdx - 1].reading : null;
+      g.prevDate = firstIdx > 0 ? list[firstIdx - 1].date : "";
+    });
+    return groups.slice().reverse();
   }
 
   function renderReadings(now) {
@@ -824,15 +836,17 @@
     html += "</div>";
 
     var groups = groupReadings();
+    var LIMIT = 6;
+    var shown = SHOW_ALL ? groups : groups.slice(0, LIMIT);
     html += '<div class="card"><div class="sec-head"><h2>검침 기록</h2><span class="unit">' + groups.reduce(function (s, g) { return s + g.items.length; }, 0) + "건</span></div>";
     if (!groups.length) {
       html += '<div class="empty">아직 기록이 없어. 위에 지침을 한 번 넣어 봐.</div>';
     }
-    groups.forEach(function (g) {
+    shown.forEach(function (g) {
       var asc = g.items.slice().reverse();
       var ym = g.ym;
       var fact = DATA.monthly[ym] || null;
-      var used = asc.length >= 2 ? asc[asc.length - 1].e.reading - asc[0].e.reading : null;
+      var used = g.used;
       var subBits = [];
       if (used != null) subBits.push("사용 " + fmt1(used) + "㎥");
       if (fact) subBits.push("청구 " + fmtInt(fact.bill) + "원");
@@ -848,6 +862,10 @@
       });
       html += "</div>";
     });
+    if (groups.length > LIMIT) {
+      html += '<button class="mini-btn" data-act="toggle-all" type="button" style="margin-top:9px">' +
+        (SHOW_ALL ? "최근 6개월만 보기" : "이전 기록 모두 보기 (" + (groups.length - LIMIT) + "개월)") + "</button>";
+    }
     html += "</div>";
     return html;
   }
@@ -917,11 +935,15 @@
       render();
       var fr = $("fReading"); if (fr) { fr.focus(); }
       window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (act === "toggle-all") {
+      SHOW_ALL = !SHOW_ALL;
+      sessionStorage.setItem("gas_all", SHOW_ALL ? "1" : "0");
+      render();
     } else if (act === "del") {
       ev.stopPropagation();
       if (t.dataset.confirm !== "1") {
         t.dataset.confirm = "1"; t.classList.add("confirm"); t.textContent = "삭제?";
-        setTimeout(function () { if (t.isConnected) { t.dataset.confirm = "0"; t.classList.remove("confirm"); t.textContent = "✕"; } }, 3000);
+        setTimeout(function () { if (t.isConnected) { t.dataset.confirm = "0"; t.classList.remove("confirm"); t.textContent = "✕"; } }, 10000);
         return;
       }
       writeReading(t.dataset.date, null, "", true);
