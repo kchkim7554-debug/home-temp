@@ -1,0 +1,33 @@
+{
+  "name": "우리집 가스",
+  "short_name": "우리집 가스",
+  "lang": "ko",
+  "description": "계량기 지침으로 이번 달 도시가스 사용량과 예상 요금을 보여 줍니다.",
+  "id": "/home-temp/apps/gas/",
+  "start_url": "/home-temp/apps/gas/",
+  "scope": "/home-temp/apps/gas/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f6f5",
+  "theme_color": "#0d9488",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
