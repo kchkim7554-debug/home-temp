@@ -346,6 +346,7 @@
   var EDIT_DATE = null;
   var busy = false;
   var PENDING_RENDER = false;
+  var LAST_SIG = "";
 
   /* ---------- 작은 도우미 ---------- */
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
@@ -402,6 +403,7 @@
       }
       DATA = { monthly: monthly, readings: readings, updated: updated };
       writeCache();
+      if (!manual && dataSig() === LAST_SIG) return;   /* 바뀐 게 없으면 화면을 그대로 둔다 */
       // 입력 중이면 화면을 갈아엎지 않는다 (다음 저장·복귀 때 반영)
       var ae = document.activeElement;
       if (manual || !ae || !/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { PENDING_RENDER = false; render(); }
@@ -850,8 +852,13 @@
     return html;
   }
 
+  function dataSig() {
+    return (DATA.updated || "") + "|" + JSON.stringify(DATA.readings || {}) + "|" + Object.keys(DATA.monthly || {}).length + "|" + JSON.stringify(DATA.monthly || {});
+  }
+
   function render() {
     var now = new Date();
+    LAST_SIG = dataSig();
     var f = computeMonth(now);
     renderBand(f);
     document.querySelectorAll("#mainTabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === ACTIVE); });
