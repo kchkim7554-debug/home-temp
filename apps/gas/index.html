@@ -478,7 +478,8 @@
       }
       writeCache();
       render();
-      toast(remove ? "검침 기록을 지웠어" : "저장했어 · 월말 예상을 다시 계산했어");
+      toast(remove ? "검침 기록을 지웠어"
+        : (isBillNote(note) ? "자가검침 저장 · 이 날부터 새 청구 주기가 시작돼" : "중간점검 저장 · 이번 주기 일평균에 반영했어"));
       await loadAll(false);
     } catch (e) {
       toast(remove ? "지우지 못했어 — 잠시 뒤 다시" : "저장하지 못했어 — 잠시 뒤 다시");
