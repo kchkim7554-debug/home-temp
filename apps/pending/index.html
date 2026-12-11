@@ -428,7 +428,7 @@
       </div>
       <div class="progress-wrap">
         <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
-        <div id="progressText" class="progress-text">0 / 16 완료</div>
+        <div id="progressText" class="progress-text">0 / 17 완료</div>
       </div>
       <div class="sync-row"><span id="syncTag" class="sync-tag busy">☁️ 불러오는 중…</span></div>
     </header>
@@ -441,7 +441,7 @@
     </nav>
 
     <div class="hint-bar">
-      💡 항목 글을 누르면 보낼 문구가 복사돼요. 피클(스마트) 채팅에 붙여넣어 보내세요 (기준: 2026-12-09 11:16)
+      💡 항목 글을 누르면 보낼 문구가 복사돼요. 피클(스마트) 채팅에 붙여넣어 보내세요 (기준: 2026-12-11 17:45)
     </div>
 
     <main class="list-wrap" id="listWrap">
@@ -493,23 +493,43 @@
         </div>
         <div class="items">
 
-          <div class="item-card" data-id="lgu-ars" data-cat="estate">
+          <div class="item-card" data-id="lgu-home-sms" data-cat="estate">
             <button class="check-btn" type="button" aria-label="완료 표시"></button>
-            <a class="item-link" data-prompt="LG U+ 홈서비스 ARS에 고인 생년월일 630708 입력해서 확인해 줘.">
-              <div class="item-top"><span class="badge urgent">승인 대기</span></div>
-              <div class="item-title">LG U+ 홈서비스 195,908원 ARS 확인</div>
-              <div class="item-desc">상담 연결 시 ARS에 고인 생년월일(630708) 입력해도 되는지 승인 대기 · 해지 여부 포함</div>
-              <div class="go-chip">누르면 승인하고 확인하기 →</div>
+            <a class="item-link" data-prompt="LG U+ 홈서비스 해지 완료 문자가 왔는지 확인해 줘.">
+              <div class="item-top"><span class="badge doing">12/11 접수</span></div>
+              <div class="item-title">LG U+ 홈서비스 해지 완료 문자 확인</div>
+              <div class="item-desc">12/11 101번 사망 해지 접수 · 서류 5종 전송 완료(위약금 면제) · 해지 완료 문자 오는지 확인</div>
+              <div class="go-chip">누르면 문자 확인하기 →</div>
+            </a>
+          </div>
+
+          <div class="item-card" data-id="lgu-home-doorcam" data-cat="estate">
+            <button class="check-btn" type="button" aria-label="완료 표시"></button>
+            <a class="item-link" data-prompt="어머님 댁 도어캠 찾아서 셋톱박스·공유기랑 박스에 담는 일 챙기자.">
+              <div class="item-top"><span class="badge wait">12/18~21 전</span></div>
+              <div class="item-title">어머님 댁 도어캠 찾아 택배 상자에 담기</div>
+              <div class="item-desc">수거 연락이 7~10일 뒤(12/18~21경) 옴 · 택배로 온 도어캠을 집 안에서 찾아 셋톱박스·공유기와 박스에 담기(미반납 시 변상금)</div>
+              <div class="go-chip">누르면 준비하기 →</div>
+            </a>
+          </div>
+
+          <div class="item-card" data-id="lgu-home-bill" data-cat="estate">
+            <button class="check-btn" type="button" aria-label="완료 표시"></button>
+            <a class="item-link" data-prompt="LG U+ 1월 청구 308,639원 확인하고 납부하자.">
+              <div class="item-top"><span class="badge wait">1월</span></div>
+              <div class="item-title">LG U+ 홈서비스 1월 청구 308,639원 확인·납부</div>
+              <div class="item-desc">해지 후 1월 청구 · 위약금 면제, 미납 포함 총 308,639원 · 금액 맞는지 확인하고 납부</div>
+              <div class="go-chip">누르면 청구 확인하기 →</div>
             </a>
           </div>
 
           <div class="item-card" data-id="lgu-geumneung" data-cat="estate">
             <button class="check-btn" type="button" aria-label="완료 표시"></button>
-            <a class="item-link" data-prompt="LG U+ 금릉역점 내방 완납 날짜 정하자.">
-              <div class="item-top"><span class="badge wait">1월 초 예정</span></div>
-              <div class="item-title">LG U+ 금릉역점 내방 완납 날짜 확정</div>
-              <div class="item-desc">매장 안내 1월 10일쯤(비번일 1/9 토요일 유력) · 사용료 약 37만 + 단말기 약 120만</div>
-              <div class="go-chip">누르면 일정 잡기 →</div>
+            <a class="item-link" data-prompt="LG U+ 금릉역점에서 12월 12일 연락 오는지 확인하고 1월 초 완납 일정 잡자.">
+              <div class="item-top"><span class="badge urgent">12/12 연락</span></div>
+              <div class="item-title">LG U+ 휴대폰 12/12(토) 연락 확인 · 1월 초 완납 약 157만</div>
+              <div class="item-desc">12/03 접수한 사망 해지가 아직 미처리였음 · 금릉역점에서 12/12 연락 주기로 · 사용료 약 37만 + 단말기 약 120만</div>
+              <div class="go-chip">누르면 연락 확인하기 →</div>
             </a>
           </div>
 
@@ -563,6 +583,16 @@
             </a>
           </div>
 
+          <div class="item-card" data-id="dental-tulni" data-cat="life">
+            <button class="check-btn" type="button" aria-label="완료 표시"></button>
+            <a class="item-link" data-prompt="치과 틀니 잔금 386,900원이랑 1월 8일 15시 30분 예약 확인하자.">
+              <div class="item-top"><span class="badge wait">1/8 15:30</span></div>
+              <div class="item-title">치과 틀니 치료 · 잔금 386,900원 · 1/8(금) 15:30</div>
+              <div class="item-desc">12/11 수납 틀니 185,600원 + 치료비 25,900원 · 남은 잔금 386,900원 · 다음 예약 2027-01-08 15:30(앞니 잇몸 치료 포함)</div>
+              <div class="go-chip">누르면 예약·잔금 확인 →</div>
+            </a>
+          </div>
+
           <div class="item-card" data-id="k5-fine-oil" data-cat="life">
             <button class="check-btn" type="button" aria-label="완료 표시"></button>
             <a class="item-link" data-prompt="K5 주차과태료 32,000원 납부랑 엔진오일 정비소 정하자.">
@@ -570,6 +600,16 @@
               <div class="item-title">K5 주정차 과태료 32,000원 · 엔진오일 교환</div>
               <div class="item-desc">12/05 금촌로터리2 자진납부 기한 1/18 · 삼성화재 기명피보험자 확인 · 내년 2월 전 엔진오일 정비소 선정</div>
               <div class="go-chip">누르면 확인/예약하기 →</div>
+            </a>
+          </div>
+
+          <div class="item-card" data-id="k5-cartax" data-cat="life">
+            <button class="check-btn" type="button" aria-label="완료 표시"></button>
+            <a class="item-link" data-prompt="K5 자동차세가 위택스에서 0원으로 반영됐는지 확인하자.">
+              <div class="item-top"><span class="badge wait">12/13 확인</span></div>
+              <div class="item-title">K5 자동차세 129,130원 → 0원, 위택스 반영 확인</div>
+              <div class="item-desc">12/11 파주시청 세정과 통화로 전산 오류 감액(129,130원 → 0원) · 이틀 뒤(12/13경) 위택스에서 0원(취소)인지 확인</div>
+              <div class="go-chip">누르면 위택스 확인 →</div>
             </a>
           </div>
 
@@ -629,7 +669,7 @@
     </div>
   </div>
 
-  <script>window.PWA_APP_VERSION = "20261211c"; window.KP_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_pending";</script>
+  <script>window.PWA_APP_VERSION = "20261211d"; window.KP_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_pending";</script>
   <script>
     (function () {
       "use strict";

@@ -16,7 +16,7 @@
   "use strict";
 
   var W = (typeof window !== "undefined") ? window : globalThis;
-  var FALLBACK_VERSION = "20261211c";
+  var FALLBACK_VERSION = "20261211d";
 
   /* ---------------- 순수 함수 ---------------- */
   /* "20261129a" → "v2026.11.29a" */
