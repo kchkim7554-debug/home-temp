@@ -84,6 +84,17 @@
     eq("7일 시작 = 6일 전 자정", w7.start, A.dayStart("2026-11-23"));
     ok("7일 폭은 6~7일(오늘 16시까지)", (w7.end - w7.start) / A.DAY > 6 && (w7.end - w7.start) / A.DAY <= 7);
 
+    var w15 = A.periodWindow("15d", TODAY, NOW);
+    eq("15일 시작 = 14일 전 자정", w15.start, A.dayStart("2026-11-15"));
+    eq("15일 끝 = 지금", w15.end, NOW);
+    var w30 = A.periodWindow("30d", TODAY, NOW);
+    eq("30일 시작 = 29일 전 자정", w30.start, A.dayStart("2026-10-31"));
+    ok("30일 폭은 29~30일(오늘 16시까지)",
+       (w30.end - w30.start) / A.DAY > 29 && (w30.end - w30.start) / A.DAY <= 30);
+    var past30 = A.periodWindow("30d", "2026-11-25", NOW);
+    eq("과거 날짜의 30일 끝 = 그 날 24:00", past30.end, A.dayStart("2026-11-26"));
+    eq("과거 날짜의 30일 시작", past30.start, A.dayStart("2026-10-27"));
+
     var past = A.periodWindow("today", "2026-11-25", NOW);
     eq("과거 날짜 끝 = 그 날 24:00", past.end, A.dayStart("2026-11-26"));
     ok("과거 날짜는 today 아님", past.today === false);
@@ -122,6 +133,8 @@
     eq("오늘 기준 6시간", A.gapLimitFor("today"), 6 * A.HOUR);
     eq("24시간 기준 6시간", A.gapLimitFor("24h"), 6 * A.HOUR);
     eq("7일 기준 12시간", A.gapLimitFor("7d"), 12 * A.HOUR);
+    eq("15일 기준 12시간", A.gapLimitFor("15d"), 12 * A.HOUR);
+    eq("30일 기준 12시간", A.gapLimitFor("30d"), 12 * A.HOUR);
     var longGap = [{ ts: 0, v: 22 }, { ts: 4.7 * A.HOUR, v: 23 }];
     eq("4시간 40분 지연도 24시간 화면은 잇는다", A.segments(longGap, A.gapLimitFor("24h")).length, 1);
     var dayOut = [{ ts: 0, v: 22 }, { ts: 26 * A.HOUR, v: 23 }];
@@ -195,6 +208,8 @@
     eq("지난 날 라벨", A.dayLabel("2026-11-20", NOW), "11.20");
     eq("오늘·24시간 이동 1일", [A.stepFor("today"), A.stepFor("24h")], [1, 1]);
     eq("7일 이동 7일", A.stepFor("7d"), 7);
+    eq("15일 이동 15일", A.stepFor("15d"), 15);
+    eq("30일 이동 30일", A.stepFor("30d"), 30);
   }
 
   console.log("\n[10] 가로축 눈금");
@@ -208,6 +223,18 @@
     eq("7일 마지막 눈금", d7[6].label, "11.29");
     var h24 = A.xTicks(A.periodWindow("24h", TODAY, NOW), "24h");
     ok("24시간 눈금 4~5개", h24.length >= 4 && h24.length <= 5, h24.length);
+
+    var d15 = A.xTicks(A.periodWindow("15d", TODAY, NOW), "15d");
+    eq("15일 눈금은 3일 간격 5개", d15.map(function (x) { return x.label; }),
+       ["11.15", "11.18", "11.21", "11.24", "11.27"]);
+    eq("15일 첫 눈금은 창의 첫 날", d15[0].ts, A.dayStart("2026-11-15"));
+    var d30 = A.xTicks(A.periodWindow("30d", TODAY, NOW), "30d");
+    eq("30일 눈금은 6일 간격 5개", d30.map(function (x) { return x.label; }),
+       ["10.31", "11.06", "11.12", "11.18", "11.24"]);
+    ok("15일·30일 눈금은 창 안에 있다", d15.concat(d30).every(function (x) {
+      var w = A.periodWindow(x.ts === d15[0].ts ? "15d" : "30d", TODAY, NOW);
+      return x.ts >= w.start && x.ts <= w.end;
+    }));
   }
 
   console.log("\n[11] 핀치 줌 · 툴팁 손가락 수");

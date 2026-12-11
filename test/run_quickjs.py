@@ -78,6 +78,11 @@ def check_shell():
     check("거실 습도 자리", 'id="standHum"' in html and "습도" in html)
     check("마지막 측정 시각", 'id="lastMeas"' in html)
     check("기간 칩 오늘·24시간·7일", all(('data-period="%s"' % p) in html for p in ("today", "24h", "7d")))
+    check("기간 칩 15일·30일", all(('data-period="%s"' % p) in html for p in ("15d", "30d"))
+          and "15일" in html and "30일" in html)
+    check("15일·30일 칩은 첫 화면·통계 화면 둘 다",
+          html.count('data-period="15d"') == 2 and html.count('data-period="30d"') == 2,
+          (html.count('data-period="15d"'), html.count('data-period="30d"')))
     check("날짜 탐색 ‹ ›", 'data-nav="-1"' in html and 'data-nav="1"' in html and "‹" in html and "›" in html)
     check("온도 그래프", 'id="svgTemp"' in html and 'id="chartTemp"' in html)
     check("습도 그래프(거실)", 'id="svgHum"' in html and 'id="chartHum"' in html and "거실 습도" in html)
@@ -107,7 +112,7 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261204b", 'HT_APP_VERSION = "20261204b"' in html)
+    check("HT_APP_VERSION = 20261212a", 'HT_APP_VERSION = "20261212a"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -125,6 +130,13 @@ def check_shell():
         return m.group(1) if m else ""
 
     app_rule = rule(".app")
+    bar_rule = rule(".bar")
+    chip_rule = rule(".chip")
+    check("기간 바가 좁은 화면에서 줄을 바꿔 다섯 칩이 잘리지 않는다",
+          "flex-wrap:wrap" in bar_rule and "gap:5px 6px" in bar_rule, bar_rule)
+    check("칩 글자는 줄바꿈 없이 11px",
+          "font-size:11px" in chip_rule and "white-space:nowrap" in chip_rule
+          and "padding:5px 7px" in chip_rule, chip_rule)
     check("앱이 화면 높이를 그대로 쓴다(100dvh)", "height:100dvh" in html and "min-height:100dvh" in html)
     check("앱·화면이 세로 flex 로 높이를 채운다",
           "display:flex" in app_rule and "flex-direction:column" in app_rule and
@@ -168,9 +180,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261204b", ver.get("version") == "20261204b", ver.get("version"))
+    check("version.json = 20261212a", ver.get("version") == "20261212a", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261204b"' in read("sw.js") and 'FALLBACK_VERSION = "20261204b"' in read("pwa.js"))
+          'const VERSION = "20261212a"' in read("sw.js") and 'FALLBACK_VERSION = "20261212a"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
@@ -213,6 +225,39 @@ def check_shell():
           "function moreBelow" in app and 'wrap.setAttribute("data-more"' in app)
     check("app — 화면을 오갈 때 그래프를 다시 그린다",
           app.count("drawChart(\"hum\")") >= 3)
+    check("app — 15일·30일 기간을 안다",
+          all(k in app for k in ('period === "15d"', 'period === "30d"')))
+    check("app — 15일·30일 세로축 끊김 기준 12시간",
+          'period === "7d" || period === "15d" || period === "30d"' in app)
+    check("app — 15일·30일 날짜 이동 간격",
+          'if (period === "15d") return 15;' in app and 'if (period === "30d") return 30;' in app)
+    check("app — 15일·30일 눈금 간격(3일·6일)",
+          'period === "30d" ? 30 : period === "15d" ? 15 : 7' in app
+          and 'period === "30d" ? 6 : period === "15d" ? 3 : 1' in app)
+    # ── 첫 화면 로딩 속도 — 월별 기록을 미리 받지 않고, 받은 날은 다시 받지 않는다 ──
+    def block(fn):
+        i = app.find("function " + fn + "(")
+        if i < 0:
+            return ""
+        j = app.find("\n  }", i)
+        return app[i:j] if j > i else ""
+
+    init_src = block("init")
+    setview_src = block("setView")
+    check("app — 첫 화면에서 월별 기록(loadMonths)을 미리 받지 않는다",
+          bool(init_src) and "loadMonths" not in init_src, init_src.strip())
+    check("app — 첫 화면은 캐시가 비었으니 load(false)로 시작",
+          "load(false)" in init_src, init_src.strip())
+    check("app — 통계 화면(setView detail)에 들어올 때 loadMonths",
+          "loadMonths()" in setview_src and 'view === "detail"' in setview_src,
+          setview_src.strip()[:200])
+    check("app — force 새로고침은 오늘만 재조회",
+          'var forceSet = force ? [today] : [];' in app)
+    check("app — 받은 날은 캐시를 재사용(daysLoaded)",
+          "!state.daysLoaded[d]" in app and "function ensureDays" in app)
+    check("app — reloadAll(force)가 힘을 받는다",
+          "function reloadAll(force)" in app and "load(!!force)" in app)
+    check("app — 🔄 새로고침은 강제 재조회", "reloadAll(true)" in app)
     check("app — 개인 이름 하드코딩 없음", "카일" not in app and "김기춘" not in app)
     check("index.html — 개인 이름 없음", "카일" not in html and "김기춘" not in html)
 

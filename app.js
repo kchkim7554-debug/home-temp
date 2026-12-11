@@ -1,5 +1,5 @@
 /* =====================================================================
-   app.js — 우리집 실내온도 (2026-12-04 · v2026.12.04a)
+   app.js — 우리집 실내온도 (2026-12-12 · v2026.12.12a)
    ---------------------------------------------------------------------
    Firebase RTDB(`/board/home_temp/`)에 10분마다 쌓이는 온도·습도·미세먼지를 읽어
      ① 첫 화면 — 현재 온도 2개 · 거실 미세먼지 · 기간 선택 · 온도/습도/미세먼지 그래프
@@ -145,6 +145,8 @@
     var start;
     if (period === "today") start = dayStart(anchor);
     else if (period === "24h") start = end - DAY;
+    else if (period === "15d") start = dayStart(shiftDay(anchor, -14));  /* 15일 = anchor 포함 15일 */
+    else if (period === "30d") start = dayStart(shiftDay(anchor, -29));  /* 30일 = anchor 포함 30일 */
     else start = dayStart(shiftDay(anchor, -6));   /* 7일 = anchor 포함 7일 */
     return { start: start, end: end, today: isToday };
   }
@@ -168,9 +170,9 @@
 
   /* 선을 끊는 기준 — 수집은 10분 간격이지만 GitHub cron 이 밤에는 50여 분씩 밀리고
      때로는 몇 시간씩 비기도 한다. 그런 지연은 한 선으로 이어 주고, 창의 상당 부분이
-     통째로 빈 경우에만 끊는다. (오늘·24시간 6시간, 7일 12시간) */
+     통째로 빈 경우에만 끊는다. (오늘·24시간 6시간, 7일·15일·30일 12시간) */
   function gapLimitFor(period) {
-    return period === "7d" ? 12 * HOUR : GAP_MS;
+    return (period === "7d" || period === "15d" || period === "30d") ? 12 * HOUR : GAP_MS;
   }
 
   function segments(ser, gapMs) {
@@ -367,7 +369,12 @@
     return base;
   }
 
-  function stepFor(period) { return period === "7d" ? 7 : 1; }
+  function stepFor(period) {
+    if (period === "7d") return 7;
+    if (period === "15d") return 15;
+    if (period === "30d") return 30;
+    return 1;
+  }
 
   /* 툴팁 — 온도(두 방) */
   function tipHTML(pt) {
@@ -460,12 +467,16 @@
 
   function xTicks(win, period) {
     var out = [];
-    if (period === "7d") {
+    if (period === "7d" || period === "15d" || period === "30d") {
+      var totalDays = period === "30d" ? 30 : period === "15d" ? 15 : 7;
+      var stepDays = period === "30d" ? 6 : period === "15d" ? 3 : 1;
       var day = dayKey(win.start);
-      for (var i = 0; i < 7; i++) {
-        var d0 = dayStart(day);
-        var p = kstParts(d0);
-        out.push({ ts: d0, label: pad2(p.m) + "." + pad2(p.d) });
+      for (var i = 0; i < totalDays; i++) {
+        if (i % stepDays === 0) {
+          var d0 = dayStart(day);
+          var p = kstParts(d0);
+          out.push({ ts: d0, label: pad2(p.m) + "." + pad2(p.d) });
+        }
         day = shiftDay(day, 1);
       }
       return out;
@@ -554,26 +565,24 @@
     return daysBetween(dayKey(win.start), lastDay);
   }
 
+  /* 기간 창에 드는 날짜를 받아 그래프를 그린다.
+     force 일 때도 오늘 날짜만 다시 받고, 이미 받아 둔 과거 날짜는 state.daysLoaded 캐시를 그대로 쓴다.
+     기간을 바꾸거나 날짜를 넘길 때 받아 둔 날을 다시 받지 않아 화면이 바로 뜬다. */
   function load(force) {
     if (state.loading) return Promise.resolve();
     state.loading = true;
     var days = neededDays();
-    var jobs = days.map(function (day) {
-      if (!force && state.daysLoaded[day]) return Promise.resolve(state.daysLoaded[day]);
-      return getJSON("logs/" + day).then(function (obj) {
-        var parsed = parseDay(day, obj);
-        state.daysLoaded[day] = parsed;
-        return parsed;
-      }).catch(function () { state.daysLoaded[day] = []; return []; });
-    });
-    return Promise.all(jobs)
-      .then(function (arrs) {
+    var today = dayKey(Date.now());
+    var forceSet = force ? [today] : [];
+    var need = days.filter(function (d) { return forceSet.indexOf(d) >= 0 || !state.daysLoaded[d]; });
+    var daysJob = need.length ? ensureDays(need, forceSet) : Promise.resolve();
+    var latestJob = getJSON("latest").catch(function () { return null; });
+    return Promise.all([daysJob, latestJob])
+      .then(function (res) {
+        var arrs = days.map(function (d) { return state.daysLoaded[d] || []; });
         state.points = mergeDays(arrs);
         state.loading = false;
-        return getJSON("latest").catch(function () { return null; });
-      })
-      .then(function (latest) {
-        state.latest = latest || null;
+        state.latest = res[1] || state.latest || null;
         renderAll();
       })
       .catch(function () {
@@ -587,7 +596,9 @@
       if (!latest) return;
       var changed = !state.latest || Number(latest.ts) !== Number(state.latest.ts);
       state.latest = latest;
-      if (changed) load(true).then(loadMonths); else renderNow();
+      if (changed) load(true).then(function () {
+        if (state.view === "detail") return loadMonths();
+      }); else renderNow();
     }).catch(function () {});
   }
 
@@ -605,11 +616,18 @@
       .catch(function () { return state.allDays; });
   }
 
-  /* 아직 안 받은 날짜만 받는다 — 네 개씩 동시에. 한 번 받은 날은 기억한다. */
-  function ensureDays(list) {
+  /* 아직 안 받은 날짜만 받는다 — 한 번 받은 날은 기억한다. 기간이 길면(30일) 한 번에
+     여섯 날짜까지 동시에 받아 기다리는 시간을 줄인다(브라우저가 한 곳에 여는 연결 수가 6개).
+     forceDays 에 든 날짜(보통 오늘)는 받아 둔 값이 있어도 다시 받는다. */
+  function ensureDays(list, forceDays) {
+    var forceMap = {};
+    (forceDays || []).forEach(function (d) { forceMap[d] = true; });
     var need = [];
+    var seen = {};
     (list || []).forEach(function (d) {
-      if (!state.daysLoaded[d] && !state.dayFetching[d]) need.push(d);
+      if (!d || seen[d]) return;
+      seen[d] = true;
+      if ((forceMap[d] || !state.daysLoaded[d]) && !state.dayFetching[d]) need.push(d);
     });
     if (!need.length) return Promise.resolve();
     var i = 0;
@@ -618,17 +636,19 @@
       var day = need[i++];
       if (state.dayFetching[day]) return next();
       state.dayFetching[day] = true;
+      var had = state.daysLoaded[day];
       return getJSON("logs/" + day).then(function (obj) {
         state.daysLoaded[day] = parseDay(day, obj);
       }).catch(function () {
-        delete state.daysLoaded[day];
+        /* 다시 받기가 실패하면 받아 둔 값은 그대로 두고, 없던 날은 다음에 다시 시도한다 */
+        if (had) state.daysLoaded[day] = had; else delete state.daysLoaded[day];
       }).then(function () {
         state.dayFetching[day] = false;
         return next();
       });
     }
     var workers = [];
-    for (var k = 0; k < Math.min(4, need.length); k++) workers.push(next());
+    for (var k = 0; k < Math.min(6, need.length); k++) workers.push(next());
     return Promise.all(workers);
   }
 
@@ -1140,6 +1160,8 @@
     if (view === "detail") {
       renderSummary(); renderChrome();
       setMonth(state.monthOpen);
+      /* 월별 기록은 통계 화면에 들어올 때 처음 받는다 — 첫 화면을 여는 값을 줄인다 */
+      if (!state.months.length && !state.loadingMonths) loadMonths();
     } else {
       /* 숨겨진 동안(높이 0)에 그렸을 수 있으니 다시 그린다 — 그래프가 남는 높이를 채운다.
          아직 기간 창이 없으면(첫 진입) renderAll 이 그린다. */
@@ -1196,11 +1218,13 @@
   }
 
   /* ---------------- 이벤트 ---------------- */
-  function reloadAll() {
+  function reloadAll(force) {
     hideTip("temp");
     hideTip("hum");
     hideTip("pm");
-    return load(true).then(loadMonths);
+    return load(!!force).then(function () {
+      if (state.view === "detail") return loadMonths();
+    });
   }
 
   function bind() {
@@ -1242,7 +1266,7 @@
       var b = $("btnRefresh");
       b.classList.add("on");
       b.textContent = "⏳";
-      reloadAll().then(function () {
+      reloadAll(true).then(function () {
         b.classList.remove("on");
         b.textContent = "🔄 새로고침";
       });
@@ -1286,8 +1310,11 @@
   function init() {
     bind();
     routeFromHash();
-    loadMonths();
-    load(true);
+    /* ‹ 이전 날짜 버튼을 언제까지 열어 둘지 정하려면 저장된 날짜 목록만 알면 된다.
+       목록은 작은 요청 하나(shallow)이고, 그 날들의 데이터는 통계 화면에 들어갈 때 받는다. */
+    fetchDayKeys();
+    /* 첫 화면은 캐시가 비어 있으니 지금 보이는 기간의 날짜만 받는다. */
+    load(false);
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
   else init();
