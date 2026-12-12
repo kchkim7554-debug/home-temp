@@ -633,7 +633,7 @@ function renderList(d) {
     <div class="card">
       <div class="sec-head">
         <h2>스냅샷 기록</h2>
-        <span class="unit">${rangeLabel} ${inRange.length}건 · 전체 ${snapTotal}건</span>
+        <span class="unit">${hours ? `${rangeLabel} ${inRange.length}건 · 전체 ${snapTotal}건` : `전체 ${snapTotal}건`}</span>
       </div>
       <div class="seg" id="listSeg" style="margin:0 0 8px">${["24h", "7d", "15d", "30d", "all"]
         .map(segBtn)
