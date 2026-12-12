@@ -204,6 +204,36 @@
   .hint.compact { font-size: 10.5px; margin-top: 6px; line-height: 1.4; }
   .empty { color: var(--text-muted); font-size: 12.5px; padding: 20px 0; text-align: center; }
 
+  /* 스냅샷 기록 리스트 — 일시 · 경과 · 구간 사용량 · 요금 */
+  .snap-list {
+    margin-top: 4px; border: 1px solid var(--line); border-radius: 12px;
+    overflow: hidden; background: var(--surface);
+  }
+  .snap-th, .snap-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) 48px minmax(0, 1.3fr) minmax(0, 0.95fr);
+    gap: 5px; align-items: center; padding: 6px 9px;
+  }
+  .snap-th { background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 9.5px; font-weight: 800; color: var(--text-sub); }
+  .snap-th span:nth-child(1) { text-align: left; }
+  .snap-th span:nth-child(2) { text-align: center; }
+  .snap-th span:nth-child(3), .snap-th span:nth-child(4) { text-align: right; }
+  .snap-row { border-bottom: 1px dashed var(--line); }
+  .snap-row:last-child { border-bottom: 0; }
+  .snap-row.now { background: var(--mint-soft); }
+  .snap-row.now .s-when, .snap-row.now .s-use b { color: var(--mint-deep); }
+  .s-when { font-family: var(--digit); font-size: 11px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+  .s-when .now-tag { font-family: var(--sans); font-size: 8.5px; font-weight: 800; background: var(--mint); color: #fff; border-radius: 999px; padding: 1px 5px; margin-left: 3px; vertical-align: 1px; }
+  .s-gap { font-size: 10px; font-weight: 700; color: var(--text-muted); text-align: center; white-space: nowrap; }
+  .s-gap .long { color: #b45309; font-weight: 800; }
+  @media (prefers-color-scheme: dark) { .s-gap .long { color: #fbbf24; } }
+  .s-use { text-align: right; line-height: 1.25; }
+  .s-use b { display: block; font-family: var(--digit); font-size: 11.5px; font-weight: 800; color: var(--text); white-space: nowrap; }
+  .s-use b small { font-family: var(--sans); font-size: 9px; font-weight: 700; color: var(--text-sub); margin-left: 1px; }
+  .s-use i { display: block; font-style: normal; font-family: var(--digit); font-size: 9.5px; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+  .s-cost { text-align: right; font-family: var(--digit); font-size: 10.5px; font-weight: 700; color: var(--text-sub); white-space: nowrap; }
+  .snap-row.dim .s-use b, .snap-row.dim .s-cost { color: var(--text-muted); font-weight: 700; }
+
   footer { padding: 6px 14px 0; font-size: 11px; color: var(--text-muted); line-height: 1.5; }
   .toast {
     position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -293,8 +323,8 @@
   </div>
 </div>
 
-<script>window.PWA_APP_VERSION = "20261212b";</script>
-<script type="application/json" id="seedData">{"bill":21770,"calc_version":2,"current_kwh":166.334,"daily_compare":{"cur":[{"cost_kw":3.3,"cum":19.692,"d":1,"use":19.692},{"cost_kw":1.32,"cum":30.072,"d":2,"use":10.38},{"cost_kw":1.88,"cum":44.948,"d":3,"use":14.876},{"cost_kw":1.43,"cum":56.35,"d":4,"use":11.402},{"cost_kw":2.45,"cum":75.732,"d":5,"use":19.382},{"cost_kw":1.46,"cum":87.311,"d":6,"use":11.579},{"cost_kw":2.41,"cum":106.37,"d":7,"use":19.059},{"cost_kw":1.5,"cum":118.267,"d":8,"use":11.897},{"cost_kw":2.15,"cum":135.296,"d":9,"use":17.029},{"cost_kw":1.37,"cum":146.181,"d":10,"use":10.885},{"cost_kw":2.04,"cum":162.348,"d":11,"use":16.167},{"cost_kw":0.51,"cum":166.334,"d":12,"use":3.986},{"cost_kw":null,"cum":null,"d":13,"use":null},{"cost_kw":null,"cum":null,"d":14,"use":null},{"cost_kw":null,"cum":null,"d":15,"use":null},{"cost_kw":null,"cum":null,"d":16,"use":null},{"cost_kw":null,"cum":null,"d":17,"use":null},{"cost_kw":null,"cum":null,"d":18,"use":null},{"cost_kw":null,"cum":null,"d":19,"use":null},{"cost_kw":null,"cum":null,"d":20,"use":null},{"cost_kw":null,"cum":null,"d":21,"use":null},{"cost_kw":null,"cum":null,"d":22,"use":null},{"cost_kw":null,"cum":null,"d":23,"use":null},{"cost_kw":null,"cum":null,"d":24,"use":null},{"cost_kw":null,"cum":null,"d":25,"use":null},{"cost_kw":null,"cum":null,"d":26,"use":null},{"cost_kw":null,"cum":null,"d":27,"use":null},{"cost_kw":null,"cum":null,"d":28,"use":null},{"cost_kw":null,"cum":null,"d":29,"use":null},{"cost_kw":null,"cum":null,"d":30,"use":null},{"cost_kw":null,"cum":null,"d":31,"use":null}],"labels":{"cur":"26년 12월","prev":"26년 11월","yoy":"25년 12월"},"prev":[{"cost_kw":3.88,"cum":24.258,"d":1,"use":24.258},{"cost_kw":1.54,"cum":36.497,"d":2,"use":12.239},{"cost_kw":2.9,"cum":59.367,"d":3,"use":22.87},{"cost_kw":1.68,"cum":72.704,"d":4,"use":13.337},{"cost_kw":3.16,"cum":97.809,"d":5,"use":25.105},{"cost_kw":1.67,"cum":111.022,"d":6,"use":13.213},{"cost_kw":2.12,"cum":127.751,"d":7,"use":16.729},{"cost_kw":1.87,"cum":142.571,"d":8,"use":14.82},{"cost_kw":2.1,"cum":159.2,"d":9,"use":16.629},{"cost_kw":1.51,"cum":171.178,"d":10,"use":11.978},{"cost_kw":2.49,"cum":190.885,"d":11,"use":19.707},{"cost_kw":2.52,"cum":203.757,"d":12,"use":12.872},{"cost_kw":4.99,"cum":228.189,"d":13,"use":24.432},{"cost_kw":3.19,"cum":243.791,"d":14,"use":15.602},{"cost_kw":4.05,"cum":263.505,"d":15,"use":19.714},{"cost_kw":2.12,"cum":273.906,"d":16,"use":10.401},{"cost_kw":3.87,"cum":292.808,"d":17,"use":18.902},{"cost_kw":2.26,"cum":303.902,"d":18,"use":11.094},{"cost_kw":5.98,"cum":333.051,"d":19,"use":29.149},{"cost_kw":2.56,"cum":345.604,"d":20,"use":12.553},{"cost_kw":2.21,"cum":356.423,"d":21,"use":10.819},{"cost_kw":3.28,"cum":372.421,"d":22,"use":15.998},{"cost_kw":3.36,"cum":388.826,"d":23,"use":16.405},{"cost_kw":8.45,"cum":402.483,"d":24,"use":13.657},{"cost_kw":5.28,"cum":421.208,"d":25,"use":18.725},{"cost_kw":2.96,"cum":431.685,"d":26,"use":10.477},{"cost_kw":5.29,"cum":450.422,"d":27,"use":18.737},{"cost_kw":3.02,"cum":461.13,"d":28,"use":10.708},{"cost_kw":5.75,"cum":481.49,"d":29,"use":20.36},{"cost_kw":2.87,"cum":491.67,"d":30,"use":10.18}],"yoy":[{"cost_kw":2.32,"cum":11.879,"d":1,"use":11.879},{"cost_kw":2.64,"cum":32.767,"d":2,"use":20.888},{"cost_kw":1.3,"cum":43.063,"d":3,"use":10.296},{"cost_kw":2.77,"cum":65.051,"d":4,"use":21.988},{"cost_kw":0.93,"cum":72.422,"d":5,"use":7.371},{"cost_kw":2.24,"cum":90.217,"d":6,"use":17.795},{"cost_kw":1.47,"cum":101.776,"d":7,"use":11.559},{"cost_kw":2.37,"cum":120.608,"d":8,"use":18.832},{"cost_kw":1.39,"cum":131.664,"d":9,"use":11.056},{"cost_kw":2.47,"cum":151.179,"d":10,"use":19.515},{"cost_kw":1.85,"cum":165.834,"d":11,"use":14.655},{"cost_kw":2.67,"cum":187.003,"d":12,"use":21.169},{"cost_kw":3.85,"cum":207.829,"d":13,"use":20.826},{"cost_kw":4.22,"cum":228.453,"d":14,"use":20.624},{"cost_kw":3.19,"cum":244.012,"d":15,"use":15.559},{"cost_kw":4.8,"cum":267.514,"d":16,"use":23.502},{"cost_kw":3.91,"cum":286.6,"d":17,"use":19.086},{"cost_kw":3.46,"cum":303.512,"d":18,"use":16.912},{"cost_kw":3.23,"cum":319.297,"d":19,"use":15.785},{"cost_kw":3.57,"cum":336.746,"d":20,"use":17.449},{"cost_kw":2.75,"cum":350.186,"d":21,"use":13.44},{"cost_kw":4.62,"cum":372.779,"d":22,"use":22.593},{"cost_kw":2.95,"cum":387.188,"d":23,"use":14.409},{"cost_kw":10.69,"cum":409.233,"d":24,"use":22.045},{"cost_kw":2.91,"cum":419.536,"d":25,"use":10.303},{"cost_kw":5.3,"cum":438.313,"d":26,"use":18.777},{"cost_kw":2.24,"cum":446.222,"d":27,"use":7.909},{"cost_kw":5.06,"cum":464.165,"d":28,"use":17.943},{"cost_kw":5.79,"cum":484.692,"d":29,"use":20.527},{"cost_kw":4.3,"cum":499.897,"d":30,"use":15.205},{"cost_kw":2.67,"cum":509.341,"d":31,"use":9.444}]},"forecast_month":{"avg_daily_kwh":13.86,"days":[{"cost_kw":3.73,"cum_kwh":19.7,"d":1,"is_forecast":false,"kwh":19.7,"welfare_bill":2898,"welfare_cost_kw":2.9},{"cost_kw":1.97,"cum_kwh":30.1,"d":2,"is_forecast":false,"kwh":10.4,"welfare_bill":4426,"welfare_cost_kw":1.53},{"cost_kw":2.82,"cum_kwh":44.9,"d":3,"is_forecast":false,"kwh":14.9,"welfare_bill":6615,"welfare_cost_kw":2.19},{"cost_kw":2.16,"cum_kwh":56.4,"d":4,"is_forecast":false,"kwh":11.4,"welfare_bill":8293,"welfare_cost_kw":1.68},{"cost_kw":3.67,"cum_kwh":75.7,"d":5,"is_forecast":false,"kwh":19.4,"welfare_bill":11146,"welfare_cost_kw":2.85},{"cost_kw":2.19,"cum_kwh":87.3,"d":6,"is_forecast":false,"kwh":11.6,"welfare_bill":12850,"welfare_cost_kw":1.7},{"cost_kw":3.61,"cum_kwh":106.4,"d":7,"is_forecast":false,"kwh":19.1,"welfare_bill":15655,"welfare_cost_kw":2.8},{"cost_kw":2.25,"cum_kwh":118.3,"d":8,"is_forecast":false,"kwh":11.9,"welfare_bill":17406,"welfare_cost_kw":1.75},{"cost_kw":3.23,"cum_kwh":135.3,"d":9,"is_forecast":false,"kwh":17.0,"welfare_bill":19912,"welfare_cost_kw":2.51},{"cost_kw":2.06,"cum_kwh":146.2,"d":10,"is_forecast":false,"kwh":10.9,"welfare_bill":21514,"welfare_cost_kw":1.6},{"cost_kw":3.06,"cum_kwh":162.3,"d":11,"is_forecast":false,"kwh":16.2,"welfare_bill":23893,"welfare_cost_kw":2.38},{"cost_kw":0.76,"cum_kwh":166.3,"d":12,"is_forecast":false,"kwh":4.0,"welfare_bill":24480,"welfare_cost_kw":0.59},{"cost_kw":2.63,"cum_kwh":180.2,"d":13,"is_forecast":true,"kwh":13.9,"welfare_bill":26520,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":194.1,"d":14,"is_forecast":true,"kwh":13.9,"welfare_bill":28560,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":207.9,"d":15,"is_forecast":true,"kwh":13.9,"welfare_bill":30600,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":221.8,"d":16,"is_forecast":true,"kwh":13.9,"welfare_bill":32640,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":235.6,"d":17,"is_forecast":true,"kwh":13.9,"welfare_bill":34680,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":249.5,"d":18,"is_forecast":true,"kwh":13.9,"welfare_bill":36720,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":263.4,"d":19,"is_forecast":true,"kwh":13.9,"welfare_bill":38760,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":277.2,"d":20,"is_forecast":true,"kwh":13.9,"welfare_bill":40800,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":291.1,"d":21,"is_forecast":true,"kwh":13.9,"welfare_bill":42840,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":304.9,"d":22,"is_forecast":true,"kwh":13.9,"welfare_bill":44880,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":318.8,"d":23,"is_forecast":true,"kwh":13.9,"welfare_bill":46920,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":332.7,"d":24,"is_forecast":true,"kwh":13.9,"welfare_bill":48960,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":346.5,"d":25,"is_forecast":true,"kwh":13.9,"welfare_bill":51000,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":360.4,"d":26,"is_forecast":true,"kwh":13.9,"welfare_bill":53040,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":374.3,"d":27,"is_forecast":true,"kwh":13.9,"welfare_bill":55080,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":388.1,"d":28,"is_forecast":true,"kwh":13.9,"welfare_bill":57120,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":402.0,"d":29,"is_forecast":true,"kwh":13.9,"welfare_bill":59160,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":415.8,"d":30,"is_forecast":true,"kwh":13.9,"welfare_bill":61200,"welfare_cost_kw":2.04},{"cost_kw":2.63,"cum_kwh":429.7,"d":31,"is_forecast":true,"kwh":13.9,"welfare_bill":63240,"welfare_cost_kw":2.04}],"days_in_month":31,"elapsed_days":12,"est_total_bill":81440,"est_total_bill_kw":81.44,"est_total_kwh":430,"est_total_welfare_bill":63240,"est_total_welfare_bill_kw":63.24},"hourly_avg":[{"h":0,"v":0.689},{"h":1,"v":0.528},{"h":2,"v":0.502},{"h":3,"v":0.444},{"h":4,"v":0.412},{"h":5,"v":0.58},{"h":6,"v":0.399},{"h":7,"v":0.653},{"h":8,"v":0.811},{"h":9,"v":0.61},{"h":10,"v":0.676},{"h":11,"v":0.573},{"h":12,"v":0.496},{"h":13,"v":0.457},{"h":14,"v":0.581},{"h":15,"v":0.521},{"h":16,"v":0.503},{"h":17,"v":0.566},{"h":18,"v":0.886},{"h":19,"v":0.87},{"h":20,"v":0.805},{"h":21,"v":0.718},{"h":22,"v":0.802},{"h":23,"v":0.724}],"hourly_snaps":[{"cum_bill":18500,"cum_kwh":140.064,"delta_cost_kw":0.0,"delta_kwh":0.0,"ts":"2026-12-10 08:00","ym":"2026-12"},{"cum_bill":18610,"cum_kwh":140.978,"delta_cost_kw":0.11,"delta_kwh":0.914,"ts":"2026-12-10 11:00","ym":"2026-12"},{"cum_bill":18650,"cum_kwh":141.269,"delta_cost_kw":0.04,"delta_kwh":0.291,"ts":"2026-12-10 12:00","ym":"2026-12"},{"cum_bill":18790,"cum_kwh":142.377,"delta_cost_kw":0.14,"delta_kwh":1.108,"ts":"2026-12-10 15:00","ym":"2026-12"},{"cum_bill":18830,"cum_kwh":142.716,"delta_cost_kw":0.04,"delta_kwh":0.339,"ts":"2026-12-10 16:00","ym":"2026-12"},{"cum_bill":18830,"cum_kwh":142.716,"delta_cost_kw":0.0,"delta_kwh":0.0,"ts":"2026-12-10 17:00","ym":"2026-12"},{"cum_bill":18910,"cum_kwh":143.332,"delta_cost_kw":0.08,"delta_kwh":0.616,"ts":"2026-12-10 19:00","ym":"2026-12"},{"cum_bill":19450,"cum_kwh":147.631,"delta_cost_kw":0.54,"delta_kwh":4.299,"ts":"2026-12-11 04:00","ym":"2026-12"},{"cum_bill":21440,"cum_kwh":163.43,"delta_cost_kw":1.99,"delta_kwh":15.799,"ts":"2026-12-12 03:00","ym":"2026-12"},{"cum_bill":21820,"cum_kwh":166.334,"delta_cost_kw":0.38,"delta_kwh":2.904,"ts":"2026-12-12 08:00","ym":"2026-12"}],"last_month":{"bill":99000,"kwh":492.0,"month":"2026-11","welfare_bill":80840,"welfare_is_actual":false},"month":"2026-12","month_num":12,"monthly_trend":{"data":{"2024":{"items":[{"bill":58390,"bill_kw":58.4,"kwh":355.0,"m":1,"welfare_bill":40190,"welfare_bill_kw":40.2,"welfare_is_actual":false},{"bill":54090,"bill_kw":54.1,"kwh":334.0,"m":2,"welfare_bill":35890,"welfare_bill_kw":35.9,"welfare_is_actual":false},{"bill":86600,"bill_kw":86.6,"kwh":448.0,"m":3,"welfare_bill":68410,"welfare_bill_kw":68.4,"welfare_is_actual":false},{"bill":63300,"bill_kw":63.3,"kwh":379.0,"m":4,"welfare_bill":45100,"welfare_bill_kw":45.1,"welfare_is_actual":false},{"bill":56960,"bill_kw":57.0,"kwh":348.0,"m":5,"welfare_bill":38770,"welfare_bill_kw":38.8,"welfare_is_actual":false},{"bill":61250,"bill_kw":61.2,"kwh":369.0,"m":6,"welfare_bill":38510,"welfare_bill_kw":38.5,"welfare_is_actual":false},{"bill":66510,"bill_kw":66.5,"kwh":433.0,"m":7,"welfare_bill":43770,"welfare_bill_kw":43.8,"welfare_is_actual":false},{"bill":94360,"bill_kw":94.4,"kwh":517.0,"m":8,"welfare_bill":71620,"welfare_bill_kw":71.6,"welfare_is_actual":false},{"bill":60850,"bill_kw":60.9,"kwh":367.0,"m":9,"welfare_bill":42650,"welfare_bill_kw":42.6,"welfare_is_actual":false},{"bill":52040,"bill_kw":52.0,"kwh":324.0,"m":10,"welfare_bill":33850,"welfare_bill_kw":33.9,"welfare_is_actual":false},{"bill":56550,"bill_kw":56.5,"kwh":346.0,"m":11,"welfare_bill":38350,"welfare_bill_kw":38.4,"welfare_is_actual":false},{"bill":90550,"bill_kw":90.5,"kwh":462.0,"m":12,"welfare_bill":72370,"welfare_bill_kw":72.4,"welfare_is_actual":false}],"sum_bill_kw":801.5,"sum_kwh":4682.0,"sum_welfare_bill":569480,"sum_welfare_bill_kw":569.5},"2025":{"items":[{"bill":101280,"bill_kw":101.3,"kwh":500.0,"m":1,"welfare_bill":83090,"welfare_bill_kw":83.1,"welfare_is_actual":false},{"bill":76160,"bill_kw":76.2,"kwh":411.0,"m":2,"welfare_bill":57970,"welfare_bill_kw":58.0,"welfare_is_actual":false},{"bill":64940,"bill_kw":64.9,"kwh":387.0,"m":3,"welfare_bill":46750,"welfare_bill_kw":46.8,"welfare_is_actual":false},{"bill":60850,"bill_kw":60.9,"kwh":367.0,"m":4,"welfare_bill":42650,"welfare_bill_kw":42.6,"welfare_is_actual":false},{"bill":60230,"bill_kw":60.2,"kwh":364.0,"m":5,"welfare_bill":42030,"welfare_bill_kw":42.0,"welfare_is_actual":false},{"bill":62270,"bill_kw":62.3,"kwh":374.0,"m":6,"welfare_bill":39530,"welfare_bill_kw":39.5,"welfare_is_actual":false},{"bill":91250,"bill_kw":91.2,"kwh":506.0,"m":7,"welfare_bill":68510,"welfare_bill_kw":68.5,"welfare_is_actual":false},{"bill":93790,"bill_kw":93.8,"kwh":515.0,"m":8,"welfare_bill":71060,"welfare_bill_kw":71.1,"welfare_is_actual":false},{"bill":63300,"bill_kw":63.3,"kwh":379.0,"m":9,"welfare_bill":45100,"welfare_bill_kw":45.1,"welfare_is_actual":false},{"bill":57160,"bill_kw":57.2,"kwh":349.0,"m":10,"welfare_bill":41770,"welfare_bill_kw":41.8,"welfare_is_actual":true},{"bill":58590,"bill_kw":58.6,"kwh":356.0,"m":11,"welfare_bill":43250,"welfare_bill_kw":43.2,"welfare_is_actual":true},{"bill":103820,"bill_kw":103.8,"kwh":509.0,"m":12,"welfare_bill":89470,"welfare_bill_kw":89.5,"welfare_is_actual":true}],"sum_bill_kw":893.6,"sum_kwh":5017.0,"sum_welfare_bill":671180,"sum_welfare_bill_kw":671.2},"2026":{"items":[{"bill":102980,"bill_kw":103.0,"kwh":506.0,"m":1,"welfare_bill":88610,"welfare_bill_kw":88.6,"welfare_is_actual":true},{"bill":90550,"bill_kw":90.5,"kwh":462.0,"m":2,"welfare_bill":75890,"welfare_bill_kw":75.9,"welfare_is_actual":true},{"bill":103270,"bill_kw":103.3,"kwh":507.0,"m":3,"welfare_bill":88890,"welfare_bill_kw":88.9,"welfare_is_actual":true},{"bill":87450,"bill_kw":87.5,"kwh":451.0,"m":4,"welfare_bill":72720,"welfare_bill_kw":72.7,"welfare_is_actual":true},{"bill":74470,"bill_kw":74.5,"kwh":405.0,"m":5,"welfare_bill":59430,"welfare_bill_kw":59.4,"welfare_is_actual":true},{"bill":82370,"bill_kw":82.4,"kwh":433.0,"m":6,"welfare_bill":63000,"welfare_bill_kw":63.0,"welfare_is_actual":true},{"bill":91530,"bill_kw":91.5,"kwh":507.0,"m":7,"welfare_bill":72760,"welfare_bill_kw":72.8,"welfare_is_actual":true},{"bill":89270,"bill_kw":89.3,"kwh":499.0,"m":8,"welfare_bill":70450,"welfare_bill_kw":70.5,"welfare_is_actual":true},{"bill":60640,"bill_kw":60.6,"kwh":366.0,"m":9,"welfare_bill":45370,"welfare_bill_kw":45.4,"welfare_is_actual":true},{"bill":82930,"bill_kw":82.9,"kwh":435.0,"m":10,"welfare_bill":68100,"welfare_bill_kw":68.1,"welfare_is_actual":true},{"bill":99030,"bill_kw":99.0,"kwh":492.0,"m":11,"welfare_bill":80840,"welfare_bill_kw":80.8,"welfare_is_actual":false},{"bill":21770,"bill_kw":21.8,"kwh":166.3,"m":12,"welfare_bill":3610,"welfare_bill_kw":3.6,"welfare_is_actual":false}],"sum_bill_kw":986.3,"sum_kwh":5229.3,"sum_welfare_bill":789670,"sum_welfare_bill_kw":789.7}},"years":["2024","2025","2026"]},"ok":true,"today":"2026-12-12","today_kwh":3.986,"updated":"2026-12-12 08:11","welfare_bill":3620,"welfare_check":{"avg_gap":3447,"max_gap":3970,"min_gap":2810,"months":13},"welfare_is_actual":false,"year_short":"26"}</script>
+<script>window.PWA_APP_VERSION = "20261213a";</script>
+<script type="application/json" id="seedData">{"bill":22780,"calc_version":2,"current_kwh":174.033,"daily_compare":{"cur":[{"cost_kw":3.3,"cum":19.692,"d":1,"use":19.692},{"cost_kw":1.32,"cum":30.072,"d":2,"use":10.38},{"cost_kw":1.88,"cum":44.948,"d":3,"use":14.876},{"cost_kw":1.43,"cum":56.35,"d":4,"use":11.402},{"cost_kw":2.45,"cum":75.732,"d":5,"use":19.382},{"cost_kw":1.46,"cum":87.311,"d":6,"use":11.579},{"cost_kw":2.41,"cum":106.37,"d":7,"use":19.059},{"cost_kw":1.5,"cum":118.267,"d":8,"use":11.897},{"cost_kw":2.15,"cum":135.296,"d":9,"use":17.029},{"cost_kw":1.37,"cum":146.181,"d":10,"use":10.885},{"cost_kw":2.04,"cum":162.348,"d":11,"use":16.167},{"cost_kw":1.23,"cum":172.057,"d":12,"use":9.709},{"cost_kw":0.25,"cum":174.033,"d":13,"use":1.976},{"d":14},{"d":15},{"d":16},{"d":17},{"d":18},{"d":19},{"d":20},{"d":21},{"d":22},{"d":23},{"d":24},{"d":25},{"d":26},{"d":27},{"d":28},{"d":29},{"d":30},{"d":31}],"labels":{"cur":"26년 12월","prev":"26년 11월","yoy":"25년 12월"},"prev":[{"cost_kw":3.88,"cum":24.258,"d":1,"use":24.258},{"cost_kw":1.54,"cum":36.497,"d":2,"use":12.239},{"cost_kw":2.9,"cum":59.367,"d":3,"use":22.87},{"cost_kw":1.68,"cum":72.704,"d":4,"use":13.337},{"cost_kw":3.16,"cum":97.809,"d":5,"use":25.105},{"cost_kw":1.67,"cum":111.022,"d":6,"use":13.213},{"cost_kw":2.12,"cum":127.751,"d":7,"use":16.729},{"cost_kw":1.87,"cum":142.571,"d":8,"use":14.82},{"cost_kw":2.1,"cum":159.2,"d":9,"use":16.629},{"cost_kw":1.51,"cum":171.178,"d":10,"use":11.978},{"cost_kw":2.49,"cum":190.885,"d":11,"use":19.707},{"cost_kw":2.52,"cum":203.757,"d":12,"use":12.872},{"cost_kw":4.99,"cum":228.189,"d":13,"use":24.432},{"cost_kw":3.19,"cum":243.791,"d":14,"use":15.602},{"cost_kw":4.05,"cum":263.505,"d":15,"use":19.714},{"cost_kw":2.12,"cum":273.906,"d":16,"use":10.401},{"cost_kw":3.87,"cum":292.808,"d":17,"use":18.902},{"cost_kw":2.26,"cum":303.902,"d":18,"use":11.094},{"cost_kw":5.98,"cum":333.051,"d":19,"use":29.149},{"cost_kw":2.56,"cum":345.604,"d":20,"use":12.553},{"cost_kw":2.21,"cum":356.423,"d":21,"use":10.819},{"cost_kw":3.28,"cum":372.421,"d":22,"use":15.998},{"cost_kw":3.36,"cum":388.826,"d":23,"use":16.405},{"cost_kw":8.45,"cum":402.483,"d":24,"use":13.657},{"cost_kw":5.28,"cum":421.208,"d":25,"use":18.725},{"cost_kw":2.96,"cum":431.685,"d":26,"use":10.477},{"cost_kw":5.29,"cum":450.422,"d":27,"use":18.737},{"cost_kw":3.02,"cum":461.13,"d":28,"use":10.708},{"cost_kw":5.75,"cum":481.49,"d":29,"use":20.36},{"cost_kw":2.87,"cum":491.67,"d":30,"use":10.18}],"yoy":[{"cost_kw":2.32,"cum":11.879,"d":1,"use":11.879},{"cost_kw":2.64,"cum":32.767,"d":2,"use":20.888},{"cost_kw":1.3,"cum":43.063,"d":3,"use":10.296},{"cost_kw":2.77,"cum":65.051,"d":4,"use":21.988},{"cost_kw":0.93,"cum":72.422,"d":5,"use":7.371},{"cost_kw":2.24,"cum":90.217,"d":6,"use":17.795},{"cost_kw":1.47,"cum":101.776,"d":7,"use":11.559},{"cost_kw":2.37,"cum":120.608,"d":8,"use":18.832},{"cost_kw":1.39,"cum":131.664,"d":9,"use":11.056},{"cost_kw":2.47,"cum":151.179,"d":10,"use":19.515},{"cost_kw":1.85,"cum":165.834,"d":11,"use":14.655},{"cost_kw":2.67,"cum":187.003,"d":12,"use":21.169},{"cost_kw":3.85,"cum":207.829,"d":13,"use":20.826},{"cost_kw":4.22,"cum":228.453,"d":14,"use":20.624},{"cost_kw":3.19,"cum":244.012,"d":15,"use":15.559},{"cost_kw":4.8,"cum":267.514,"d":16,"use":23.502},{"cost_kw":3.91,"cum":286.6,"d":17,"use":19.086},{"cost_kw":3.46,"cum":303.512,"d":18,"use":16.912},{"cost_kw":3.23,"cum":319.297,"d":19,"use":15.785},{"cost_kw":3.57,"cum":336.746,"d":20,"use":17.449},{"cost_kw":2.75,"cum":350.186,"d":21,"use":13.44},{"cost_kw":4.62,"cum":372.779,"d":22,"use":22.593},{"cost_kw":2.95,"cum":387.188,"d":23,"use":14.409},{"cost_kw":10.69,"cum":409.233,"d":24,"use":22.045},{"cost_kw":2.91,"cum":419.536,"d":25,"use":10.303},{"cost_kw":5.3,"cum":438.313,"d":26,"use":18.777},{"cost_kw":2.24,"cum":446.222,"d":27,"use":7.909},{"cost_kw":5.06,"cum":464.165,"d":28,"use":17.943},{"cost_kw":5.79,"cum":484.692,"d":29,"use":20.527},{"cost_kw":4.3,"cum":499.897,"d":30,"use":15.205},{"cost_kw":2.67,"cum":509.341,"d":31,"use":9.444}]},"forecast_month":{"avg_daily_kwh":13.39,"days":[{"cost_kw":3.67,"cum_kwh":19.7,"d":1,"is_forecast":false,"kwh":19.7,"welfare_bill":2804,"welfare_cost_kw":2.8},{"cost_kw":1.93,"cum_kwh":30.1,"d":2,"is_forecast":false,"kwh":10.4,"welfare_bill":4283,"welfare_cost_kw":1.48},{"cost_kw":2.77,"cum_kwh":44.9,"d":3,"is_forecast":false,"kwh":14.9,"welfare_bill":6401,"welfare_cost_kw":2.12},{"cost_kw":2.12,"cum_kwh":56.4,"d":4,"is_forecast":false,"kwh":11.4,"welfare_bill":8025,"welfare_cost_kw":1.62},{"cost_kw":3.61,"cum_kwh":75.7,"d":5,"is_forecast":false,"kwh":19.4,"welfare_bill":10785,"welfare_cost_kw":2.76},{"cost_kw":2.16,"cum_kwh":87.3,"d":6,"is_forecast":false,"kwh":11.6,"welfare_bill":12434,"welfare_cost_kw":1.65},{"cost_kw":3.55,"cum_kwh":106.4,"d":7,"is_forecast":false,"kwh":19.1,"welfare_bill":15148,"welfare_cost_kw":2.71},{"cost_kw":2.22,"cum_kwh":118.3,"d":8,"is_forecast":false,"kwh":11.9,"welfare_bill":16842,"welfare_cost_kw":1.69},{"cost_kw":3.17,"cum_kwh":135.3,"d":9,"is_forecast":false,"kwh":17.0,"welfare_bill":19267,"welfare_cost_kw":2.43},{"cost_kw":2.03,"cum_kwh":146.2,"d":10,"is_forecast":false,"kwh":10.9,"welfare_bill":20817,"welfare_cost_kw":1.55},{"cost_kw":3.01,"cum_kwh":162.3,"d":11,"is_forecast":false,"kwh":16.2,"welfare_bill":23120,"welfare_cost_kw":2.3},{"cost_kw":1.81,"cum_kwh":172.1,"d":12,"is_forecast":false,"kwh":9.7,"welfare_bill":24502,"welfare_cost_kw":1.38},{"cost_kw":0.37,"cum_kwh":174.0,"d":13,"is_forecast":false,"kwh":2.0,"welfare_bill":24784,"welfare_cost_kw":0.28},{"cost_kw":2.49,"cum_kwh":187.4,"d":14,"is_forecast":true,"kwh":13.4,"welfare_bill":26690,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":200.8,"d":15,"is_forecast":true,"kwh":13.4,"welfare_bill":28597,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":214.2,"d":16,"is_forecast":true,"kwh":13.4,"welfare_bill":30503,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":227.6,"d":17,"is_forecast":true,"kwh":13.4,"welfare_bill":32410,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":241.0,"d":18,"is_forecast":true,"kwh":13.4,"welfare_bill":34316,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":254.4,"d":19,"is_forecast":true,"kwh":13.4,"welfare_bill":36223,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":267.7,"d":20,"is_forecast":true,"kwh":13.4,"welfare_bill":38129,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":281.1,"d":21,"is_forecast":true,"kwh":13.4,"welfare_bill":40035,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":294.5,"d":22,"is_forecast":true,"kwh":13.4,"welfare_bill":41942,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":307.9,"d":23,"is_forecast":true,"kwh":13.4,"welfare_bill":43848,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":321.3,"d":24,"is_forecast":true,"kwh":13.4,"welfare_bill":45755,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":334.7,"d":25,"is_forecast":true,"kwh":13.4,"welfare_bill":47661,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":348.1,"d":26,"is_forecast":true,"kwh":13.4,"welfare_bill":49568,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":361.5,"d":27,"is_forecast":true,"kwh":13.4,"welfare_bill":51474,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":374.8,"d":28,"is_forecast":true,"kwh":13.4,"welfare_bill":53381,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":388.2,"d":29,"is_forecast":true,"kwh":13.4,"welfare_bill":55287,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":401.6,"d":30,"is_forecast":true,"kwh":13.4,"welfare_bill":57194,"welfare_cost_kw":1.91},{"cost_kw":2.49,"cum_kwh":415.0,"d":31,"is_forecast":true,"kwh":13.4,"welfare_bill":59100,"welfare_cost_kw":1.91}],"days_in_month":31,"elapsed_days":13,"est_total_bill":77290,"est_total_bill_kw":77.29,"est_total_kwh":415,"est_total_welfare_bill":59100,"est_total_welfare_bill_kw":59.1},"hourly_avg":[{"h":0,"v":0.689},{"h":1,"v":0.514},{"h":2,"v":0.492},{"h":3,"v":0.453},{"h":4,"v":0.412},{"h":5,"v":0.58},{"h":6,"v":0.399},{"h":7,"v":0.62},{"h":8,"v":0.78},{"h":9,"v":0.584},{"h":10,"v":0.641},{"h":11,"v":0.547},{"h":12,"v":0.477},{"h":13,"v":0.453},{"h":14,"v":0.559},{"h":15,"v":0.502},{"h":16,"v":0.485},{"h":17,"v":0.541},{"h":18,"v":0.836},{"h":19,"v":0.821},{"h":20,"v":0.76},{"h":21,"v":0.683},{"h":22,"v":0.8},{"h":23,"v":0.701}],"hourly_snaps":[{"cum_bill":18500,"cum_kwh":140.064,"delta_cost_kw":0.0,"delta_kwh":0.0,"ts":"2026-12-10 08:00","ym":"2026-12"},{"cum_bill":18610,"cum_kwh":140.978,"delta_cost_kw":0.11,"delta_kwh":0.914,"ts":"2026-12-10 11:00","ym":"2026-12"},{"cum_bill":18650,"cum_kwh":141.269,"delta_cost_kw":0.04,"delta_kwh":0.291,"ts":"2026-12-10 12:00","ym":"2026-12"},{"cum_bill":18790,"cum_kwh":142.377,"delta_cost_kw":0.14,"delta_kwh":1.108,"ts":"2026-12-10 15:00","ym":"2026-12"},{"cum_bill":18830,"cum_kwh":142.716,"delta_cost_kw":0.04,"delta_kwh":0.339,"ts":"2026-12-10 16:00","ym":"2026-12"},{"cum_bill":18830,"cum_kwh":142.716,"delta_cost_kw":0.0,"delta_kwh":0.0,"ts":"2026-12-10 17:00","ym":"2026-12"},{"cum_bill":18910,"cum_kwh":143.332,"delta_cost_kw":0.08,"delta_kwh":0.616,"ts":"2026-12-10 19:00","ym":"2026-12"},{"cum_bill":19450,"cum_kwh":147.631,"delta_cost_kw":0.54,"delta_kwh":4.299,"ts":"2026-12-11 04:00","ym":"2026-12"},{"cum_bill":21440,"cum_kwh":163.43,"delta_cost_kw":1.99,"delta_kwh":15.799,"ts":"2026-12-12 03:00","ym":"2026-12"},{"cum_bill":21820,"cum_kwh":166.334,"delta_cost_kw":0.38,"delta_kwh":2.904,"ts":"2026-12-12 08:00","ym":"2026-12"},{"cum_bill":21940,"cum_kwh":167.306,"delta_cost_kw":0.12,"delta_kwh":0.972,"ts":"2026-12-12 10:00","ym":"2026-12"},{"cum_bill":22270,"cum_kwh":169.978,"delta_cost_kw":0.33,"delta_kwh":2.672,"ts":"2026-12-12 19:00","ym":"2026-12"},{"cum_bill":22790,"cum_kwh":174.033,"delta_cost_kw":0.52,"delta_kwh":4.055,"ts":"2026-12-13 04:00","ym":"2026-12"}],"last_month":{"bill":99000,"kwh":492.0,"month":"2026-11","welfare_bill":80840,"welfare_is_actual":false},"month":"2026-12","month_num":12,"monthly_trend":{"data":{"2024":{"items":[{"bill":58390,"bill_kw":58.4,"kwh":355.0,"m":1,"welfare_bill":40190,"welfare_bill_kw":40.2,"welfare_is_actual":false},{"bill":54090,"bill_kw":54.1,"kwh":334.0,"m":2,"welfare_bill":35890,"welfare_bill_kw":35.9,"welfare_is_actual":false},{"bill":86600,"bill_kw":86.6,"kwh":448.0,"m":3,"welfare_bill":68410,"welfare_bill_kw":68.4,"welfare_is_actual":false},{"bill":63300,"bill_kw":63.3,"kwh":379.0,"m":4,"welfare_bill":45100,"welfare_bill_kw":45.1,"welfare_is_actual":false},{"bill":56960,"bill_kw":57.0,"kwh":348.0,"m":5,"welfare_bill":38770,"welfare_bill_kw":38.8,"welfare_is_actual":false},{"bill":61250,"bill_kw":61.2,"kwh":369.0,"m":6,"welfare_bill":38510,"welfare_bill_kw":38.5,"welfare_is_actual":false},{"bill":66510,"bill_kw":66.5,"kwh":433.0,"m":7,"welfare_bill":43770,"welfare_bill_kw":43.8,"welfare_is_actual":false},{"bill":94360,"bill_kw":94.4,"kwh":517.0,"m":8,"welfare_bill":71620,"welfare_bill_kw":71.6,"welfare_is_actual":false},{"bill":60850,"bill_kw":60.9,"kwh":367.0,"m":9,"welfare_bill":42650,"welfare_bill_kw":42.6,"welfare_is_actual":false},{"bill":52040,"bill_kw":52.0,"kwh":324.0,"m":10,"welfare_bill":33850,"welfare_bill_kw":33.9,"welfare_is_actual":false},{"bill":56550,"bill_kw":56.5,"kwh":346.0,"m":11,"welfare_bill":38350,"welfare_bill_kw":38.4,"welfare_is_actual":false},{"bill":90550,"bill_kw":90.5,"kwh":462.0,"m":12,"welfare_bill":72370,"welfare_bill_kw":72.4,"welfare_is_actual":false}],"sum_bill_kw":801.5,"sum_kwh":4682.0,"sum_welfare_bill":569480,"sum_welfare_bill_kw":569.5},"2025":{"items":[{"bill":101280,"bill_kw":101.3,"kwh":500.0,"m":1,"welfare_bill":83090,"welfare_bill_kw":83.1,"welfare_is_actual":false},{"bill":76160,"bill_kw":76.2,"kwh":411.0,"m":2,"welfare_bill":57970,"welfare_bill_kw":58.0,"welfare_is_actual":false},{"bill":64940,"bill_kw":64.9,"kwh":387.0,"m":3,"welfare_bill":46750,"welfare_bill_kw":46.8,"welfare_is_actual":false},{"bill":60850,"bill_kw":60.9,"kwh":367.0,"m":4,"welfare_bill":42650,"welfare_bill_kw":42.6,"welfare_is_actual":false},{"bill":60230,"bill_kw":60.2,"kwh":364.0,"m":5,"welfare_bill":42030,"welfare_bill_kw":42.0,"welfare_is_actual":false},{"bill":62270,"bill_kw":62.3,"kwh":374.0,"m":6,"welfare_bill":39530,"welfare_bill_kw":39.5,"welfare_is_actual":false},{"bill":91250,"bill_kw":91.2,"kwh":506.0,"m":7,"welfare_bill":68510,"welfare_bill_kw":68.5,"welfare_is_actual":false},{"bill":93790,"bill_kw":93.8,"kwh":515.0,"m":8,"welfare_bill":71060,"welfare_bill_kw":71.1,"welfare_is_actual":false},{"bill":63300,"bill_kw":63.3,"kwh":379.0,"m":9,"welfare_bill":45100,"welfare_bill_kw":45.1,"welfare_is_actual":false},{"bill":57160,"bill_kw":57.2,"kwh":349.0,"m":10,"welfare_bill":41770,"welfare_bill_kw":41.8,"welfare_is_actual":true},{"bill":58590,"bill_kw":58.6,"kwh":356.0,"m":11,"welfare_bill":43250,"welfare_bill_kw":43.2,"welfare_is_actual":true},{"bill":103820,"bill_kw":103.8,"kwh":509.0,"m":12,"welfare_bill":89470,"welfare_bill_kw":89.5,"welfare_is_actual":true}],"sum_bill_kw":893.6,"sum_kwh":5017.0,"sum_welfare_bill":671180,"sum_welfare_bill_kw":671.2},"2026":{"items":[{"bill":102980,"bill_kw":103.0,"kwh":506.0,"m":1,"welfare_bill":88610,"welfare_bill_kw":88.6,"welfare_is_actual":true},{"bill":90550,"bill_kw":90.5,"kwh":462.0,"m":2,"welfare_bill":75890,"welfare_bill_kw":75.9,"welfare_is_actual":true},{"bill":103270,"bill_kw":103.3,"kwh":507.0,"m":3,"welfare_bill":88890,"welfare_bill_kw":88.9,"welfare_is_actual":true},{"bill":87450,"bill_kw":87.5,"kwh":451.0,"m":4,"welfare_bill":72720,"welfare_bill_kw":72.7,"welfare_is_actual":true},{"bill":74470,"bill_kw":74.5,"kwh":405.0,"m":5,"welfare_bill":59430,"welfare_bill_kw":59.4,"welfare_is_actual":true},{"bill":82370,"bill_kw":82.4,"kwh":433.0,"m":6,"welfare_bill":63000,"welfare_bill_kw":63.0,"welfare_is_actual":true},{"bill":91530,"bill_kw":91.5,"kwh":507.0,"m":7,"welfare_bill":72760,"welfare_bill_kw":72.8,"welfare_is_actual":true},{"bill":89270,"bill_kw":89.3,"kwh":499.0,"m":8,"welfare_bill":70450,"welfare_bill_kw":70.5,"welfare_is_actual":true},{"bill":60640,"bill_kw":60.6,"kwh":366.0,"m":9,"welfare_bill":45370,"welfare_bill_kw":45.4,"welfare_is_actual":true},{"bill":82930,"bill_kw":82.9,"kwh":435.0,"m":10,"welfare_bill":68100,"welfare_bill_kw":68.1,"welfare_is_actual":true},{"bill":99030,"bill_kw":99.0,"kwh":492.0,"m":11,"welfare_bill":80840,"welfare_bill_kw":80.8,"welfare_is_actual":false},{"bill":22780,"bill_kw":22.8,"kwh":174.0,"m":12,"welfare_bill":4580,"welfare_bill_kw":4.6,"welfare_is_actual":false}],"sum_bill_kw":987.3,"sum_kwh":5237.0,"sum_welfare_bill":790640,"sum_welfare_bill_kw":790.6}},"years":["2024","2025","2026"]},"ok":true,"today":"2026-12-13","today_kwh":1.976,"updated":"2026-12-13 04:46","welfare_bill":4590,"welfare_check":{"avg_gap":3447,"max_gap":3970,"min_gap":2810,"months":13},"welfare_is_actual":false,"year_short":"26"}</script>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -392,14 +422,14 @@ function svgTimeSeries(points, rangeKey, color) {
   const startMs = nowMs - spanMs;
 
   const valid = points.filter((p) => p.v != null && !isNaN(p.v) && p.ms >= startMs && p.ms <= nowMs);
-  const maxV = Math.max(...valid.map((p) => Number(p.v)), 1) * 1.15;
+  const maxV = Math.max(...valid.map((p) => Number(p.v)), 0.01) * 1.15;
 
   let grid = "";
   [0, 0.5, 1].forEach((r) => {
     const y = padT + ch * (1 - r);
     const val = maxV * r;
     grid += `<line class="grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" />`;
-    grid += `<text class="tick" x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end">${val >= 10 ? Math.round(val) : val.toFixed(1)}</text>`;
+    grid += `<text class="tick" x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end">${val >= 10 ? Math.round(val) : val >= 1 ? val.toFixed(1) : val.toFixed(2)}</text>`;
   });
   grid += `<line class="axis-line" x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" />`;
 
@@ -448,22 +478,88 @@ function svgTimeSeries(points, rangeKey, color) {
   return `<svg viewBox="0 0 ${W} ${H}">${grid}${xTicks}${paths}${emptyNote}</svg>`;
 }
 
-// 1. 시간별 실적 추이 (1장)
+// 스냅샷 → 직전 점과의 경과시간·구간 사용량·시간당 평균 (최신순)
+function snapRows(snaps) {
+  const rows = [];
+  let prevMs = null;
+  (snaps || []).forEach((s) => {
+    const ms = Date.parse(String(s.ts).replace(" ", "T") + ":00+09:00");
+    const hours = prevMs != null && !isNaN(ms) ? (ms - prevMs) / 3600000 : null;
+    const dk = Number(s.delta_kwh);
+    const dc = Number(s.delta_cost_kw);
+    const ok = hours != null && hours > 0 && isFinite(dk) && isFinite(dc);
+    rows.push({
+      ts: s.ts,
+      ms: ms,
+      hours: ok ? hours : null,
+      kwh: isFinite(dk) ? dk : null,
+      cost_kw: isFinite(dc) ? dc : null,
+      rate_kwh: ok ? dk / hours : null,
+      rate_cost: ok ? dc / hours : null,
+    });
+    if (!isNaN(ms)) prevMs = ms;
+  });
+  return rows.reverse();
+}
+
+const fmtHrs = (h) =>
+  h == null
+    ? "-"
+    : h >= 1
+    ? `${Math.abs(h - Math.round(h)) < 1e-6 ? Math.round(h) : h.toFixed(1)}시간`
+    : `${Math.max(1, Math.round(h * 60))}분`;
+
+// 1. 시간별 실적 추이 (1장) + 스냅샷 기록 리스트
 function renderHourly(d) {
   const snaps = d.hourly_snaps || [];
-  const ptsKwh = snaps.map((s) => ({
-    ms: Date.parse(s.ts.replace(" ", "T") + ":00+09:00"),
-    v: s.delta_kwh,
-  })).filter((p) => !isNaN(p.ms));
-  const ptsCost = snaps.map((s) => ({
-    ms: Date.parse(s.ts.replace(" ", "T") + ":00+09:00"),
-    v: s.delta_cost_kw,
-  })).filter((p) => !isNaN(p.ms));
+  const rows = snapRows(snaps); // 최신순
+  const asc = rows.slice().reverse(); // 오래된 순
 
   const rangeLabel = { "24h": "24시간", "7d": "7일", "15d": "15일", "30d": "30일" }[HOURLY_RANGE] || "24시간";
+  const spanMs = ({ "24h": 24, "7d": 168, "15d": 360, "30d": 720 }[HOURLY_RANGE] || 24) * 3600 * 1000;
+  const startMs = Date.now() - spanMs;
+
+  // 그래프는 구간 총량이 아니라 '경과시간으로 나눈 시간당 평균'으로 그린다.
+  // 12/11 04:00 → 12/12 03:00 같은 긴 공백도 15.8 kWh / 23h = 0.69 kWh/h 로 이어져 뾰족하지 않다.
+  const ptsKwh = asc.filter((r) => r.rate_kwh != null).map((r) => ({ ms: r.ms, v: r.rate_kwh }));
+  const ptsCost = asc.filter((r) => r.rate_cost != null).map((r) => ({ ms: r.ms, v: r.rate_cost }));
+
   const avg = d.hourly_avg || [];
   const avgLabels = avg.map((x) => `${x.h}시`);
   const avgVals = avg.map((x) => x.v);
+
+  // 폰 화면이 길어지지 않게 최근 60건까지만 (건수는 위에 표시)
+  const SNAP_LIMIT = 60;
+  const inRange = rows.filter((r) => r.ms >= startMs);
+  const shown = inRange.slice(0, SNAP_LIMIT);
+
+  const snapRowHtml = (r, idx) => {
+    const first = r.hours == null;
+    const longGap = !first && r.hours >= 6;
+    const ts = String(r.ts);
+    const when = `${ts.slice(5, 7)}/${ts.slice(8, 10)} ${ts.slice(11, 16)}`;
+    const cls = `snap-row${idx === 0 && !first ? " now" : ""}${first ? " dim" : ""}`;
+    const gapHtml = first ? "-" : `<span class="${longGap ? "long" : ""}">${fmtHrs(r.hours)}</span>`;
+    const useHtml = first
+      ? `<b>-</b><i>첫 스냅샷</i>`
+      : `<b>+${fmt1(r.kwh)}<small> kWh</small></b><i>${fmt2(r.rate_kwh)} kWh/h</i>`;
+    const costHtml = first ? "-" : `+${fmtInt(Math.round(r.cost_kw * 1000))}원`;
+    const tag = idx === 0 && !first ? '<span class="now-tag">최신</span>' : "";
+    return `<div class="${cls}">
+        <div class="s-when">${when}${tag}</div>
+        <div class="s-gap">${gapHtml}</div>
+        <div class="s-use">${useHtml}</div>
+        <div class="s-cost">${costHtml}</div>
+      </div>`;
+  };
+
+  const listBody = shown.length
+    ? shown.map(snapRowHtml).join("")
+    : `<div class="empty">${
+        rows.length
+          ? `선택한 기간(${rangeLabel}) 안에 스냅샷이 없어 — 7일·30일에서 확인해 줘.`
+          : "아직 스냅샷이 없어. 1시간 단위로 자동 수집되면 여기에 쌓여."
+      }</div>`;
 
   return `
     <div class="card">
@@ -478,21 +574,33 @@ function renderHourly(d) {
       </div>
 
       <div class="sec-head" style="margin-top:8px">
-        <h2 style="font-size:13.5px">&lt;전기사용량 · ${rangeLabel}&gt;</h2>
-        <span class="unit">단위: kWh · 오른쪽 끝 최근</span>
+        <h2 style="font-size:13.5px">&lt;전기사용량 (시간당 평균) · ${rangeLabel}&gt;</h2>
+        <span class="unit">단위: kWh/h · 오른쪽 끝 최근</span>
       </div>
-      <div class="chart-wrap" data-zoom="시간별 전기사용량 (${rangeLabel})">
+      <div class="chart-wrap" data-zoom="시간별 전기사용량 · 시간당 평균 (${rangeLabel})">
         ${svgTimeSeries(ptsKwh, HOURLY_RANGE, "var(--mint)")}
       </div>
 
       <div class="sec-head" style="margin-top:16px">
-        <h2 style="font-size:13.5px">&lt;전력비 · ${rangeLabel}&gt;</h2>
-        <span class="unit">단위: 천원 · 표준(EMIS) 기준</span>
+        <h2 style="font-size:13.5px">&lt;전력비 (시간당 평균) · ${rangeLabel}&gt;</h2>
+        <span class="unit">단위: 천원/h · 표준(EMIS) 기준</span>
       </div>
-      <div class="chart-wrap" data-zoom="시간별 전력비 (${rangeLabel})">
+      <div class="chart-wrap" data-zoom="시간별 전력비 · 시간당 평균 (${rangeLabel})">
         ${svgTimeSeries(ptsCost, HOURLY_RANGE, "var(--c25)")}
       </div>
-      <div class="hint">시간별 스냅샷은 오늘부터 누적 중이야 (현재 ${snaps.length}건 기록).</div>
+      <div class="hint">그래프는 직전 스냅샷과의 경과시간으로 나눈 <b>시간당 평균</b>이야. 스냅샷은 1시간 단위로 자동 수집돼 (현재 ${snaps.length}건).</div>
+    </div>
+
+    <div class="card">
+      <div class="sec-head">
+        <h2>스냅샷 기록</h2>
+        <span class="unit">${rangeLabel} ${inRange.length}건 · 전체 ${rows.length}건</span>
+      </div>
+      <div class="snap-list">
+        <div class="snap-th"><span>일시</span><span>경과</span><span>사용량</span><span>요금</span></div>
+        ${listBody}
+      </div>
+      <div class="hint compact">경과시간이 길면 그 사이 사용량이 한 구간에 합쳐져 주황색으로 보여. 요금은 표준(EMIS) 구간 증가분이야.${inRange.length > SNAP_LIMIT ? ` 최근 ${SNAP_LIMIT}건만 표시.` : ""}</div>
     </div>
 
     <div class="card">
