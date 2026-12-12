@@ -171,6 +171,14 @@
   .legend i { display: inline-block; width: 11px; height: 4px; border-radius: 2px; }
   .legend i.sq { height: 10px; width: 10px; border-radius: 3px; }
   .legend i.dash { background: transparent !important; border: 1.5px dashed var(--mint); height: 10px; width: 10px; border-radius: 3px; }
+  /* 선 그래프 범례 — 실선 / 긴 점선 / 동글 점선 (색은 --lc 로 지정) */
+  .legend i.ln { width: 16px; height: 3px; border-radius: 2px; background: var(--lc); }
+  .legend i.ln-dash { background: repeating-linear-gradient(90deg, var(--lc) 0 6px, transparent 6px 10px); }
+  .legend i.ln-dot { background: repeating-linear-gradient(90deg, var(--lc) 0 2px, transparent 2px 5px); }
+  /* 막대 그래프 범례 — 잔점무늬 / 큰 점무늬 / 단색 */
+  .legend i.sqp { height: 10px; width: 10px; border-radius: 3px; background-color: var(--surface); box-shadow: inset 0 0 0 1.5px var(--lc); }
+  .legend i.sqp-sm { background-image: radial-gradient(var(--lc) 0.8px, transparent 1.2px); background-size: 3px 3px; }
+  .legend i.sqp-lg { background-image: radial-gradient(var(--lc) 1.5px, transparent 1.9px); background-size: 5px 5px; }
 
   .chart-row { display: flex; gap: 10px; align-items: stretch; }
   .chart-wrap { flex: 1; min-width: 0; position: relative; overflow: auto; -webkit-overflow-scrolling: touch; }
@@ -262,8 +270,9 @@
   .tick-ko { font-size: 9.5px; fill: var(--text-muted); font-family: var(--sans); }
   .grid-line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; }
   .axis-line { stroke: var(--line); stroke-width: 1.2; }
-  .avg-line { stroke: var(--mint); stroke-width: 1.2; stroke-dasharray: 4 3; opacity: 0.7; }
-  .today-line { stroke: var(--ember); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: 0.85; }
+  /* 선 구분 — 실선 / 긴 점선(7 4) / 동글 점선(1.5 4.5, round) */
+  .avg-line { stroke: var(--mint); stroke-width: 1.6; stroke-dasharray: 7 4; opacity: 0.75; }
+  .today-line { stroke: var(--ember); stroke-width: 2.2; stroke-dasharray: 1.5 4.5; stroke-linecap: round; opacity: 0.9; }
   .today-tag { font-size: 8.7px; fill: var(--ember); font-family: var(--sans); font-weight: 700; }
   .empty { color: var(--text-muted); font-size: 12.5px; padding: 18px 0; text-align: center; }
 
@@ -358,7 +367,7 @@
   </div>
 </div>
 
-<script>window.GAS_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_gas"; window.PWA_APP_VERSION = "20261211c";</script>
+<script>window.GAS_FB = "https://grandfirst-board-default-rtdb.asia-southeast1.firebasedatabase.app/board/kyle_gas"; window.PWA_APP_VERSION = "20261212a";</script>
 <script>
 (function () {
   "use strict";
@@ -702,8 +711,25 @@
   }
 
   /* ---------- 차트 ---------- */
+  /* 3개년 막대를 색뿐 아니라 무늬로도 구분: 24년 = 잔점무늬, 25년 = 큰 점무늬, 26년 = 단색 */
+  var BAR_UID = 0;
+  function barPatternDefs(uid) {
+    return "<defs>" +
+      '<pattern id="gasBar24-' + uid + '" width="5" height="5" patternUnits="userSpaceOnUse">' +
+        '<rect width="5" height="5" fill="var(--c24)" fill-opacity="0.30" />' +
+        '<circle cx="1.3" cy="1.3" r="0.75" fill="var(--c24)" />' +
+        '<circle cx="3.8" cy="3.8" r="0.75" fill="var(--c24)" />' +
+      "</pattern>" +
+      '<pattern id="gasBar25-' + uid + '" width="7" height="7" patternUnits="userSpaceOnUse">' +
+        '<rect width="7" height="7" fill="var(--c25)" fill-opacity="0.30" />' +
+        '<circle cx="3.5" cy="3.5" r="1.7" fill="var(--c25)" />' +
+      "</pattern>" +
+      "</defs>";
+  }
+
   function svgBars(series, labels, opt) {
     opt = opt || {};
+    var uid = ++BAR_UID;
     var W = 520, H = 190, padL = 34, padR = 10, padT = 12, padB = 24;
     var cw = W - padL - padR, ch = H - padT - padB;
     var max = 0;
@@ -726,12 +752,13 @@
         if (v == null || !isFinite(v)) return;
         var bh = Math.max(1.5, (v / max) * ch);
         var bx = gx + 3 + si * bw;
+        var fill = s.pat ? ("url(#gasBar" + s.pat + "-" + uid + ")") : s.color;
         bars += '<rect x="' + bx.toFixed(1) + '" y="' + (padT + ch - bh).toFixed(1) + '" width="' + Math.max(2, bw - 1.2).toFixed(1) +
-          '" height="' + bh.toFixed(1) + '" rx="2" fill="' + s.color + '" opacity="' + (s.opacity || 1) + '"/>';
+          '" height="' + bh.toFixed(1) + '" rx="2" fill="' + fill + '" opacity="' + (s.opacity || 1) + '"/>';
       });
       bars += '<text class="tick-ko" x="' + (gx + gw / 2).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + lb + "</text>";
     });
-    return '<svg viewBox="0 0 ' + W + " " + H + '">' + g + bars + "</svg>";
+    return '<svg viewBox="0 0 ' + W + " " + H + '">' + barPatternDefs(uid) + g + bars + "</svg>";
   }
 
   function svgDaily(f) {
@@ -883,7 +910,7 @@
     html += "</div>";
 
     html += '<div class="card"><div class="sec-head"><h2>일별 사용량</h2><span class="unit">' + mdDot(f.startDate) + " ~ " + mdDot(f.endDate) + " · ㎥</span></div>" +
-      '<div class="legend"><span><i class="sq" style="background:var(--mint)"></i>검침 구간</span><span><i class="sq" style="background:var(--mint-soft);border:1px solid var(--mint)"></i>예상</span><span><i class="dash"></i>일평균</span><span><i class="dot" style="background:var(--ember)"></i>지침 입력일</span></div>' +
+      '<div class="legend"><span><i class="sq" style="background:var(--mint)"></i>검침 구간</span><span><i class="sq" style="background:var(--mint-soft);border:1px solid var(--mint)"></i>예상</span><span><i class="ln ln-dash" style="--lc:var(--mint)"></i>일평균</span><span><i class="ln ln-dot" style="--lc:var(--ember)"></i>오늘</span><span><i class="dot" style="background:var(--ember)"></i>지침 입력일</span></div>' +
       '<div class="chart-wrap" data-zoom="일별 사용량">' + svgDaily(f) + "</div>" +
       '<div class="hint compact">' + mdDot(f.startReadingDate) + " 자가검침(" + fmtInt(f.startReading) + "㎥)부터 " + mdDot(f.endDate) + "까지 " + f.len + "일이 " + f.m + "월분 청구 기간이야. 중간 지침을 넣으면 그 구간 일평균으로 남은 날을 채워. 요금은 같은 달 실적을 보간한 추정치.</div>" +
       '<button class="mini-btn wide" data-act="toggle-daily" type="button">' + (SHOW_DAILY ? "일별 표 접기" : "일별 표 보기 · 날짜·지침까지") + "</button>" +
@@ -931,8 +958,14 @@
     var mat = monthMatrix();
     var labels = [];
     for (var m = 1; m <= 12; m++) labels.push(m + "월");
-    var useSeries = YEARS.map(function (y) { return { color: COLORS[y], values: mat[y].map(function (r) { return r ? r.u : null; }) }; });
-    var billSeries = YEARS.map(function (y) { return { color: COLORS[y], values: mat[y].map(function (r) { return r ? r.b / 1000 : null; }) }; });
+    var LAST_YEAR = YEARS[YEARS.length - 1];
+    function yearSeries(values) {
+      return YEARS.map(function (y) {
+        return { color: COLORS[y], pat: y === LAST_YEAR ? null : String(y).slice(2), values: values(y) };
+      });
+    }
+    var useSeries = yearSeries(function (y) { return mat[y].map(function (r) { return r ? r.u : null; }); });
+    var billSeries = yearSeries(function (y) { return mat[y].map(function (r) { return r ? r.b / 1000 : null; }); });
 
     function rows(kind) {
       return YEARS.slice().reverse().map(function (y) {
@@ -948,7 +981,11 @@
       }).join("");
     }
     var mHeaders = labels.map(function (l) { return "<th>" + l + "</th>"; }).join("");
-    var legend = YEARS.map(function (y) { return '<span><i class="sq" style="background:' + COLORS[y] + '"></i>' + String(y).slice(2) + "년</span>"; }).join("");
+    var legend = YEARS.map(function (y, i) {
+      var cls = i === YEARS.length - 1 ? "sq" : (i === 0 ? "sqp sqp-sm" : "sqp sqp-lg");
+      var style = i === YEARS.length - 1 ? "background:" + COLORS[y] : "--lc:" + COLORS[y];
+      return '<span><i class="' + cls + '" style="' + style + '"></i>' + String(y).slice(2) + "년</span>";
+    }).join("");
 
     var html = "";
     html += '<div class="card"><div class="sec-head"><h2>월별 실적 비교</h2><span class="unit">24 · 25 · 26년</span></div><div class="legend">' + legend + "</div>";
@@ -961,7 +998,7 @@
     html += '<div class="chart-wrap" data-zoom="월별 청구금액">' + svgBars(billSeries, labels) + "</div>";
     html += '<div class="tbl-scroll"><table><thead><tr><th>연도</th>' + mHeaders + '<th class="sum-col">합계</th></tr></thead><tbody>' + rows("bill") + "</tbody></table></div>";
     html += '<div class="c-legend"><span><i class="c-dot" style="background:#b91c1c"></i>15만원↑</span><span><i class="c-dot" style="background:#f472b6"></i>10~15만</span><span><i class="c-dot" style="background:#2563eb"></i>5~10만</span><span><i class="c-dot" style="background:#16a34a"></i>5만 미만</span></div>';
-    html += '<div class="hint compact">숫자 색은 위 고정 구간 그대로야 — 해가 바뀌어도 기준은 같아. 이 표의 월은 고지서 기준(예: 12월분 = 11.12~12.11 검침 주기)이라, 26년 12월분은 고지된 뒤 채워져.</div></div>';
+    html += '<div class="hint compact">막대 무늬로도 연도를 구분해 — 24년 잔점, 25년 큰 점, 26년 진한 단색. 숫자 색은 위 고정 구간 그대로야 — 해가 바뀌어도 기준은 같아. 이 표의 월은 고지서 기준(예: 12월분 = 11.12~12.11 검침 주기)이라, 26년 12월분은 고지된 뒤 채워져.</div></div>';
     return html;
   }
 
@@ -1063,7 +1100,7 @@
     else if (ACTIVE === "readings") c.innerHTML = renderReadings(now);
     else c.innerHTML = renderForecast(f, now);
     $("foot").textContent = "청구 실적 · 서울도시가스 2024.1~2026.11 · " + (DATA.updated ? "기준 " + DATA.updated + " · " : "") +
-      "청구 주기 = 직전 자가검침일 ~ 다음 달 11일 · 예상 요금은 같은 달 실적 보간 추정치 · v2026.12.11c";
+      "청구 주기 = 직전 자가검침일 ~ 다음 달 11일 · 예상 요금은 같은 달 실적 보간 추정치 · v2026.12.12a";
     bindZoom();
   }
 

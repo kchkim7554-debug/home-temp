@@ -1,11 +1,11 @@
 /* =========================================================
-   우리집 가스 — 서비스 워커 (20261211c)
+   우리집 가스 — 서비스 워커 (20261212a)
    목적: 홈 화면에 단독 앱(PWA)으로 설치해 주소창 없이 실행
    원칙 1: 캐시를 만들지 않는 패스스루 — 항상 네트워크의 최신 파일을 쓴다.
    원칙 2: 새 워커는 화면을 가로채지 않고 대기(waiting)한다.
            화면의 [🆕 새 버전 · 지금 업데이트] → SKIP_WAITING 일 때만 넘겨받는다.
    ========================================================= */
-const VERSION = "20261211c";   /* index.html 의 PWA_APP_VERSION · version.json 과 같은 값 */
+const VERSION = "20261212a";   /* index.html 의 PWA_APP_VERSION · version.json 과 같은 값 */
 
 self.addEventListener("install", function () { /* skipWaiting 하지 않는다 */ });
 
