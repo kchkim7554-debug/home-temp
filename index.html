@@ -272,6 +272,47 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
   .chartcard{padding:7px 8px 4px;margin-bottom:7px}
   .gobtn{padding:9px 14px;font-size:12px}
 }
+
+/* ── 전력·가스비 화면 ─────────────────── */
+#viewCost{flex:1 0 auto}
+.costtabs{display:flex;gap:4px;background:#fff;border:1px solid var(--line);padding:3px;border-radius:11px;
+  box-shadow:var(--shadow);margin-bottom:8px}
+.costtabs .chip{flex:1 1 0;text-align:center;padding:7px 8px;font-size:12.5px;border-radius:8px}
+.costcard{padding:8px 8px 6px;margin-bottom:8px}
+#chartCostDaily{height:188px;flex:none}
+#chartCostYear{height:196px;flex:none}
+.costnote{font-size:9.5px;line-height:1.55;color:#7f9ba9;padding:6px 4px 0}
+.costnote b{color:var(--muted);font-weight:700}
+.costtable{padding:8px 4px 5px;flex:none}
+.costtable .tablescroll{max-height:330px;min-height:56px}
+.ctable{width:100%;table-layout:fixed}
+.ctable th,.ctable td{padding:5px 6px;font-size:11px}
+.ctable th{font-size:9.5px;padding-right:6px}
+.ctable th:last-child,.ctable td:last-child{text-align:right;padding-right:8px}
+.ctable td.won{white-space:nowrap}
+.ctable td.sum{font-weight:800}
+.ctable td.note{color:var(--muted);font-size:9.5px;white-space:nowrap;letter-spacing:-.2px}
+.ctable .wd{font-style:normal;color:var(--dim);font-size:9px;font-weight:600;margin-left:2px}
+.ctable tr.isToday td:first-child{color:var(--mint2);font-weight:800}
+.hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px 2px}
+.ytable{width:max-content;min-width:660px;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.ytable th,.ytable td{font-size:10px;padding:4px 5px;text-align:right;white-space:nowrap;
+  border-bottom:1px solid var(--line2);color:var(--ink)}
+.ytable thead th{position:sticky;top:0;z-index:2;background:#fff;color:var(--dim);font-weight:700;
+  border-bottom:1px solid var(--line);font-size:9.5px;min-width:44px}
+.ytable tbody th{top:auto}
+.ytable .stk0{position:sticky;left:0;z-index:3;background:#fff;width:32px;min-width:32px;max-width:32px;
+  text-align:left;font-weight:800;color:var(--ink);font-size:11px;vertical-align:middle;
+  border-right:1px solid var(--line2)}
+.ytable .stk1{position:sticky;left:32px;z-index:3;background:#fff;width:34px;min-width:34px;max-width:34px;
+  text-align:left;color:var(--muted);font-weight:700;border-right:1px solid var(--line)}
+.ytable thead .stk0,.ytable thead .stk1{z-index:4;min-width:0}
+.ytable tr.grpstart th,.ytable tr.grpstart td{border-top:1px solid var(--line)}
+.ytable tr.totalrow th.stk1,.ytable tr.totalrow td{background:#f3fbf8}
+.ytable tr.totalrow th.stk0{background:#f3fbf8}
+.ytable .sumcol{font-weight:800;border-left:1px solid var(--line);padding-right:7px}
+.ytable td.z{color:var(--dim)}
+.ytable .star{color:var(--mint2);font-weight:800;margin-left:1px}
 </style>
 </head>
 <body>
@@ -365,6 +406,10 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
       </div>
     </div>
 
+    <button class="gobtn" id="btnCost" data-go="cost">
+      <span class="ib">💰</span><span>전력 · 가스비</span><span class="ch">›</span>
+    </button>
+
     <button class="gobtn" id="btnDetail" data-go="detail">
       <span class="ib">📊</span><span>통계 · 측정 기록 보기</span><span class="ch">›</span>
     </button>
@@ -440,6 +485,108 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
     </button>
     <div class="s-foot">10분마다 자동 수집 · LG ThinQ Connect</div>
   </section>
+
+  <!-- ══════════════ 전력·가스비 화면 ══════════════ -->
+  <section class="view" id="viewCost" hidden>
+    <header class="top">
+      <button class="back" id="btnCostBack" aria-label="뒤로">‹</button>
+      <div class="brand" data-go="home">
+        <div>
+          <h1>전력 · 가스비</h1>
+          <div class="sub" id="costSub">전기 EMIS · 가스 서울도시가스</div>
+        </div>
+      </div>
+      <div class="acts">
+        <button class="btn" id="btnCostRefresh">🔄 새로고침</button>
+      </div>
+    </header>
+
+    <div class="costtabs" role="tablist" id="costTabs">
+      <button class="chip" role="tab" data-costtab="daily" aria-selected="true">일일</button>
+      <button class="chip" role="tab" data-costtab="monthly" aria-selected="false">년월</button>
+    </div>
+
+    <div id="costDaily">
+      <div class="bar">
+        <div class="chips" role="tablist">
+          <button class="chip" role="tab" data-cperiod="today" aria-selected="true">오늘</button>
+          <button class="chip" role="tab" data-cperiod="24h" aria-selected="false">24시간</button>
+          <button class="chip" role="tab" data-cperiod="7d" aria-selected="false">7일</button>
+          <button class="chip" role="tab" data-cperiod="15d" aria-selected="false">15일</button>
+          <button class="chip" role="tab" data-cperiod="30d" aria-selected="false">30일</button>
+        </div>
+      </div>
+
+      <div class="card chartcard costcard">
+        <div class="legend">
+          <span><i style="background:#0d2e52"></i>합계</span>
+          <span><i style="background:#0e86c9"></i>전력비</span>
+          <span><i style="background:#ef7d1a"></i>가스비</span>
+          <span class="rng" id="rangeCostDaily"></span>
+        </div>
+        <div class="chart" id="chartCostDaily">
+          <svg id="svgCostDaily" aria-label="전력·가스비 일일 꺾은선 그래프"></svg>
+          <div class="tip" id="tipCostDaily"></div>
+          <div class="emptychart" id="emptyCostDaily" hidden>전력·가스비 자료가 없습니다.</div>
+        </div>
+        <div class="costnote" id="noteCostDaily"></div>
+      </div>
+
+      <div class="card tablecard costtable">
+        <div class="thead"><h2>리스트</h2><span class="cnt" id="costDailyCnt"></span></div>
+        <div class="tablewrap" id="costDailyWrap" data-more="0">
+          <div class="tablescroll" id="costDailyScroll">
+            <table class="ctable">
+              <colgroup><col style="width:60px"><col style="width:58px"><col style="width:58px"><col style="width:62px"><col></colgroup>
+              <thead><tr><th>월일</th><th>전력</th><th>가스</th><th>계</th><th>비고</th></tr></thead>
+              <tbody id="costDailyBody"><tr><td colspan="5" style="text-align:center;color:var(--dim)">불러오는 중…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="costnote" id="noteCostList"></div>
+      </div>
+
+      <div class="s-foot">전기 EMIS · 가스 서울도시가스 자가검침 · 금액 단위 원</div>
+    </div>
+
+    <div id="costMonthly" hidden>
+      <div class="bar">
+        <div class="chips" role="tablist">
+          <button class="chip" role="tab" data-cbasis="sum" aria-selected="true">합계</button>
+          <button class="chip" role="tab" data-cbasis="elec" aria-selected="false">전력</button>
+          <button class="chip" role="tab" data-cbasis="gas" aria-selected="false">가스</button>
+        </div>
+      </div>
+
+      <div class="card chartcard costcard">
+        <div class="legend">
+          <span><i style="background:#0d9488"></i>26년</span>
+          <span><i style="background:#f59e0b"></i>25년</span>
+          <span><i style="background:#6366f1"></i>24년</span>
+          <span class="rng" id="rangeCostYear"></span>
+        </div>
+        <div class="chart" id="chartCostYear">
+          <svg id="svgCostYear" aria-label="연도별 월 전력·가스비 꺾은선 그래프"></svg>
+          <div class="tip" id="tipCostYear"></div>
+          <div class="emptychart" id="emptyCostYear" hidden>연도별 자료가 없습니다.</div>
+        </div>
+        <div class="costnote" id="noteCostYear"></div>
+      </div>
+
+      <div class="card tablecard costtable">
+        <div class="thead"><h2>리스트</h2><span class="cnt" id="costYearCnt">단위: 천원</span></div>
+        <div class="hscroll">
+          <table class="ytable" id="ytable">
+            <thead><tr><th class="stk0">연도</th><th class="stk1">항목</th><th>1월</th><th>2월</th><th>3월</th><th>4월</th><th>5월</th><th>6월</th><th>7월</th><th>8월</th><th>9월</th><th>10월</th><th>11월</th><th>12월</th><th class="sumcol">합계</th></tr></thead>
+            <tbody id="costYearBody"></tbody>
+          </table>
+        </div>
+        <div class="costnote" id="noteCostYearList"></div>
+      </div>
+
+      <div class="s-foot">전기 EMIS · 가스 서울도시가스 · 금액 단위 천원</div>
+    </div>
+  </section>
 </div>
 
 <div class="sheet" id="installSheet">
@@ -450,7 +597,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
   </div>
 </div>
 
-<script>window.HT_APP_VERSION = "20261212a";</script>
+<script>window.HT_APP_VERSION = "20261220a";</script>
 <script src="app.js"></script>
 <script src="pwa.js"></script>
 </body>

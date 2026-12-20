@@ -495,6 +495,531 @@
     return out;
   }
 
+  /* ================================================================
+     전력·가스비 — 순수 함수 (2026-12-20 추가)
+     util = { elec: emis_power/latest, gas_monthly: kyle_gas/monthly_history,
+              gas_readings: kyle_gas/readings }  (api/utility 응답 또는 Firebase 원본)
+     · 일별 전력비 = 월 전력비(실제 고지서 우선, 없으면 복지할인 반영 계산)를 일 사용량 비례로 배분
+     · 일별 가스비 = 자가검침·중간점검 차이(㎥)에 주기 청구액(확정 청구 우선, 진행 중이면
+       같은 달 실적을 보간한 추정)을 배분
+     ================================================================ */
+  var COST_COLORS = { sum: "#0d2e52", elec: "#0e86c9", gas: "#ef7d1a",
+    "2026": "#0d9488", "2025": "#f59e0b", "2024": "#6366f1" };
+  var GAS_READ_DAY = 11;
+
+  function dnum(ds) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ds || ""));
+    if (!m) return NaN;
+    return Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000);
+  }
+  function dsFromN(n) {
+    var d = new Date(n * 86400000);
+    return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+  }
+  function addDays(ds, k) { return dsFromN(dnum(ds) + k); }
+  function prevYm(ym) {
+    var y = +String(ym || "").slice(0, 4), m = +String(ym || "").slice(5, 7) - 1;
+    if (m < 1) { m = 12; y -= 1; }
+    return y + "-" + pad2(m);
+  }
+  function hourMs(ts) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(ts || ""));
+    if (!m) return NaN;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - KST_OFFSET;
+  }
+  function fmtCheon(v) {
+    if (v === null || v === undefined || !isFinite(v)) return "-";
+    return (Number(v) / 1000).toFixed(1);
+  }
+  function gasKindLabel(k) {
+    return k === 2 ? "자가검침" : k === 1 ? "중간점검" : "추정";
+  }
+
+  /* ---------- 전력 (EMIS · board/emis_power) ---------- */
+  /* 월별 전력비 { "YYYY-MM": {kwh, won, actual, forecast} }
+     monthly_trend 의 복지할인 반영 금액(실제 고지서 우선)을 쓰고,
+     이번 달은 진행 중 부분값 대신 forecast_month 의 월 예상값으로 덮는다. */
+  function elecMonthly(elec) {
+    var out = {};
+    var mt = (elec && elec.monthly_trend) || {};
+    var years = mt.years || [];
+    (years || []).forEach(function (y) {
+      var items = (mt.data && mt.data[y] && mt.data[y].items) || [];
+      items.forEach(function (it) {
+        if (!it || it.kwh == null || it.welfare_bill == null) return;
+        out[y + "-" + pad2(it.m)] = { kwh: Number(it.kwh), won: Number(it.welfare_bill),
+          actual: !!it.welfare_is_actual, forecast: false };
+      });
+    });
+    var fm = (elec && elec.forecast_month) || {};
+    if (elec && elec.month && fm.est_total_welfare_bill != null && fm.est_total_kwh != null) {
+      out[elec.month] = { kwh: Number(fm.est_total_kwh), won: Number(fm.est_total_welfare_bill),
+        actual: false, forecast: true };
+    }
+    return out;
+  }
+
+  /* 이번 달 예정 일별 사용량 합계(예상 포함) — 배분 분모로 쓴다. */
+  function elecForecastDayTotal(elec) {
+    var days = ((elec && elec.forecast_month) || {}).days || [];
+    var tot = 0;
+    days.forEach(function (x) {
+      if (x && x.kwh != null && isFinite(Number(x.kwh))) tot += Number(x.kwh);
+    });
+    return tot;
+  }
+
+  /* 월 키 → 원/kWh 단가 (월 전력비 ÷ 월 사용량). 이번 달은 예정 일별 사용량 합계 기준. */
+  function elecRates(elec) {
+    var mm = elecMonthly(elec);
+    var rates = {};
+    Object.keys(mm).forEach(function (ym) {
+      if (mm[ym].kwh > 0) rates[ym] = mm[ym].won / mm[ym].kwh;
+    });
+    var tot = elecForecastDayTotal(elec);
+    if (elec && elec.month && tot > 0 && mm[elec.month]) rates[elec.month] = mm[elec.month].won / tot;
+    return rates;
+  }
+
+  /* 날짜별 전력비 { "YYYY-MM-DD": {kwh, won, rate, month, forecast, actual} }
+     - 지난 달: daily_compare.prev 의 일 사용량을 그 달 월 전력비에 비례 배분(누진 점프 없음)
+     - 이번 달: forecast_month.days 중 실측 일자(!is_forecast)만 월 예상 전력비에 비례 배분
+     - 자료가 없는 날은 아예 넣지 않는다(0으로 지어내지 않음). */
+  function elecDaily(elec) {
+    var out = {};
+    if (!elec) return out;
+    var mm = elecMonthly(elec);
+    var dc = elec.daily_compare || {};
+    var pm = elec.month ? prevYm(elec.month) : "";
+    function addMonth(ym, rows) {
+      var info = mm[ym];
+      if (!info || !(info.won > 0)) return;
+      var list = [], tot = 0;
+      (rows || []).forEach(function (r) {
+        if (!r || r.use == null) return;
+        var u = Number(r.use);
+        if (!isFinite(u) || u < 0) return;
+        list.push([Number(r.d), u]);
+        tot += u;
+      });
+      if (!(tot > 0)) return;
+      list.forEach(function (r) {
+        if (!(r[0] >= 1 && r[0] <= 31)) return;
+        out[ym + "-" + pad2(r[0])] = { kwh: r[1], won: info.won * r[1] / tot, rate: info.won / tot,
+          month: ym, forecast: !!info.forecast, actual: !!info.actual };
+      });
+    }
+    addMonth(pm, dc.prev);
+    var fm = elec.forecast_month || {};
+    var info = mm[elec.month];
+    var tot = elecForecastDayTotal(elec);
+    if (info && info.won > 0 && tot > 0) {
+      (fm.days || []).forEach(function (x) {
+        if (!x || x.is_forecast || x.kwh == null) return;
+        var u = Number(x.kwh);
+        if (!isFinite(u)) return;
+        out[elec.month + "-" + pad2(x.d)] = { kwh: u, won: info.won * u / tot, rate: info.won / tot,
+          month: elec.month, forecast: true, actual: false };
+      });
+    }
+    return out;
+  }
+
+  /* ---------- 가스 (kyle_gas · board/kyle_gas) ---------- */
+  function gasIsBill(note) { return /자가검침/.test(String(note || "")); }
+
+  function gasModel(gasMonthly, gasReadings) {
+    var entries = [];
+    Object.keys(gasReadings || {}).forEach(function (k) {
+      var v = gasReadings[k] || {};
+      var r = Number(v.reading);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !isFinite(r)) return;
+      entries.push({ date: k, n: dnum(k), reading: r, note: String(v.note || ""), self: gasIsBill(v.note) });
+    });
+    entries.sort(function (a, b) { return a.n - b.n || a.date.localeCompare(b.date); });
+    var months = (gasMonthly && gasMonthly.months) || gasMonthly || {};
+    var monthly = {};
+    Object.keys(months).forEach(function (ym) {
+      var row = months[ym] || {};
+      var u = Number(row.usage), b = Number(row.bill);
+      if (isFinite(u) && isFinite(b)) monthly[ym] = { usage: u, bill: b };
+    });
+    return { entries: entries, monthly: monthly };
+  }
+
+  /* 같은 달 실적을 보간해 사용량 u 의 청구액을 추정 — kyle-gas 앱과 같은 식. */
+  function gasAllPoints(monthly, excludeYm) {
+    var out = [];
+    Object.keys(monthly || {}).forEach(function (ym) {
+      if (ym === excludeYm) return;
+      var r = monthly[ym];
+      if (!r) return;
+      var u = Number(r.usage), b = Number(r.bill);
+      if (!isFinite(u) || !isFinite(b) || u <= 0) return;
+      out.push({ y: +ym.slice(0, 4), ym: ym, u: u, b: b });
+    });
+    out.sort(function (a, b) { return a.u - b.u; });
+    return out;
+  }
+  function gasHistPoints(monthly, month, excludeYm) {
+    return gasAllPoints(monthly, excludeYm).filter(function (p) { return +p.ym.slice(5, 7) === month; });
+  }
+  function gasBracket(pts, u) {
+    if (!pts.length) return null;
+    if (pts.length === 1) return [pts[0], pts[0]];
+    if (u >= pts[pts.length - 1].u) return [pts[pts.length - 2], pts[pts.length - 1]];
+    if (u <= pts[0].u) return [pts[0], pts[1]];
+    for (var i = 0; i < pts.length - 1; i++) {
+      if (u >= pts[i].u && u <= pts[i + 1].u) return [pts[i], pts[i + 1]];
+    }
+    return [pts[0], pts[1]];
+  }
+  function gasInterpBill(pts, u) {
+    var br = gasBracket(pts, u);
+    if (!br) return null;
+    var lo = br[0], hi = br[1];
+    if (hi.u === lo.u) return Math.round(lo.b);
+    var slope = (hi.b - lo.b) / (hi.u - lo.u);
+    if (!isFinite(slope) || slope <= 0) slope = lo.b / lo.u;
+    slope = Math.max(300, Math.min(1600, slope));
+    return Math.max(0, Math.round(lo.b + (u - lo.u) * slope));
+  }
+  function gasBillForUsage(monthly, u, month, excludeYm) {
+    if (u == null || !isFinite(u)) return null;
+    var pts = gasHistPoints(monthly, month, excludeYm);
+    if (!pts.length) return null;
+    if (pts.length === 1) return Math.round(u * (pts[0].b / pts[0].u));
+    if (u >= pts[0].u && u <= pts[pts.length - 1].u) return gasInterpBill(pts, u);
+    var g = gasInterpBill(gasAllPoints(monthly, excludeYm), u);
+    return g != null ? g : gasInterpBill(pts, u);
+  }
+  function gasAssumedEnd(ds) {
+    var y = +ds.slice(0, 4), m = +ds.slice(5, 7) + 1;
+    if (m > 12) { m = 1; y += 1; }
+    return y + "-" + pad2(m) + "-" + pad2(GAS_READ_DAY);
+  }
+
+  /* 검침 기록 → 날짜별 가스 사용량(㎥)과 청구액 배분(원)
+     반환: { days: { "YYYY-MM-DD": {u, w, kind} }, cycles: [...] }
+       kind: 2=자가검침, 1=중간점검, 0=추정(검침 없는 날 보간)
+     청구 주기: 직전 자가검침일 다음 날 ~ 자가검침일(월 마감). 마지막 자가검침 뒤는
+     다음 달 11일까지의 진행 중 주기로 보고, 남은 날은 마지막 구간 기울기로 추정한다. */
+  function gasDaily(model, todayDay) {
+    var out = {};
+    var cycles = [];
+    var entries = (model && model.entries) || [];
+    var monthly = (model && model.monthly) || {};
+    if (!entries.length) return { days: out, cycles: cycles };
+    var todayN = dnum(todayDay);
+    if (!isFinite(todayN)) return { days: out, cycles: cycles };
+    var selfs = entries.filter(function (e) { return e.self; });
+    if (!selfs.length) return { days: out, cycles: cycles };
+    var byDate = {};
+    entries.forEach(function (e) { if (e.n <= todayN) byDate[e.date] = e; });
+
+    function cumAt(ks, x) {
+      if (!ks.length) return null;
+      if (x <= ks[0].rel) {
+        if (ks.length < 2) return ks[0].rel === x ? ks[0].reading : null;
+        var s0 = Math.max(0, (ks[1].reading - ks[0].reading) / (ks[1].rel - ks[0].rel));
+        return ks[0].reading + (x - ks[0].rel) * s0;
+      }
+      for (var i = 0; i < ks.length - 1; i++) {
+        if (x <= ks[i + 1].rel) {
+          var s1 = Math.max(0, (ks[i + 1].reading - ks[i].reading) / (ks[i + 1].rel - ks[i].rel));
+          return ks[i].reading + (x - ks[i].rel) * s1;
+        }
+      }
+      if (ks.length < 2) return x === ks[0].rel ? ks[0].reading : null;
+      var a = ks[ks.length - 2], b = ks[ks.length - 1];
+      var s2 = Math.max(0, (b.reading - a.reading) / (b.rel - a.rel));
+      return b.reading + (x - b.rel) * s2;
+    }
+
+    function addCycle(S, endDate, endN) {
+      var ym = endDate.slice(0, 7);
+      var len = endN - S.n;
+      if (len <= 0 || todayN <= S.n) return;
+      var ks = [{ rel: 0, reading: S.reading }];
+      entries.forEach(function (e) {
+        if (e.n > S.n && e.n <= Math.min(endN, todayN)) ks.push({ rel: e.n - S.n, reading: e.reading });
+      });
+      ks.sort(function (a, b) { return a.rel - b.rel; });
+      var lim = Math.min(todayN, endN) - S.n;
+      var daily = [], totUsed = 0;
+      for (var rel = 1; rel <= lim; rel++) {
+        var u = Math.max(0, (cumAt(ks, rel) || 0) - (cumAt(ks, rel - 1) || 0));
+        daily.push({ date: dsFromN(S.n + rel), u: u });
+        totUsed += u;
+      }
+      if (!daily.length) return;
+      var totalU, bill, confirmed = false;
+      if (monthly[ym] && todayN >= endN) {
+        totalU = monthly[ym].usage; bill = monthly[ym].bill; confirmed = true;
+      } else {
+        totalU = Math.max(totUsed, (cumAt(ks, len) || 0) - (cumAt(ks, 0) || 0));
+        var est = gasBillForUsage(monthly, totalU, +endDate.slice(5, 7), null);
+        if (est == null) est = gasInterpBill(gasAllPoints(monthly, null), totalU);
+        bill = est != null ? est : 0;
+      }
+      if (!(totalU > 0)) return;
+      daily.forEach(function (x) {
+        var rec = { u: Math.round(x.u * 1000) / 1000, w: bill * x.u / totalU };
+        var e = byDate[x.date];
+        rec.kind = e ? (e.self ? 2 : 1) : 0;
+        out[x.date] = rec;
+      });
+      cycles.push({ ym: ym, start: dsFromN(S.n + 1), end: endDate,
+        usage: Math.round(totalU * 1000) / 1000, bill: Math.round(bill), confirmed: confirmed });
+    }
+
+    for (var i = 1; i < selfs.length; i++) {
+      if (selfs[i].n > todayN) break;
+      addCycle(selfs[i - 1], selfs[i].date, selfs[i].n);
+    }
+    var last = selfs[selfs.length - 1];
+    if (todayN > last.n) {
+      var endDate = gasAssumedEnd(last.date);
+      addCycle(last, endDate, dnum(endDate));
+    }
+    return { days: out, cycles: cycles };
+  }
+
+  /* ---------- 시간별 (전력 스냅샷) ---------- */
+  /* snaps [{ts, cum_kwh}] → { hourStart(ms): kWh }
+     직전 스냅샷과의 차이를 경과 시간으로 나눠 1시간씩 균등 배분한다.
+     (수집이 몇 시간씩 비어도 한 시간 값이 뾰족하지 않게 — '우리집 전기'와 같은 시간당 평균) */
+  function snapBuckets(snaps, winStart, winEnd) {
+    var pts = [];
+    (snaps || []).forEach(function (s) {
+      var ts = typeof s.ts === "number" ? s.ts : hourMs(s && s.ts);
+      var c = Number(s && (s.cum_kwh != null ? s.cum_kwh : s.c));
+      if (isFinite(ts) && isFinite(c)) pts.push({ ts: ts, cum: c });
+    });
+    pts.sort(function (a, b) { return a.ts - b.ts; });
+    var out = {};
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i];
+      var dt = b.ts - a.ts;
+      if (dt <= 0) continue;
+      var dk = b.cum - a.cum;
+      if (dk < 0) continue;
+      var rate = dk / (dt / HOUR);
+      var s = Math.max(a.ts, winStart), e = Math.min(b.ts, winEnd);
+      if (s >= e) continue;
+      for (var t = Math.floor(s / HOUR) * HOUR; t < e; t += HOUR) {
+        var ov = Math.min(e, t + HOUR) - Math.max(s, t);
+        if (ov > 0) out[t] = (out[t] || 0) + rate * (ov / HOUR);
+      }
+    }
+    return out;
+  }
+
+  /* 창 안의 시간 버킷 → [{ts(버킷 중앙), hourStart, e, g, s, kwh}]
+     가스는 일 단위 검침만 있어 그 날짜의 일 가스비를 24시간 균등 배분한 참고선. */
+  function hourlyCostPoints(elec, gasDays, rates, winStart, winEnd) {
+    var bk = snapBuckets((elec && elec.hourly_snaps) || [], winStart, winEnd);
+    var out = [];
+    for (var t = Math.floor(winStart / HOUR) * HOUR; t < winEnd; t += HOUR) {
+      var has = Object.prototype.hasOwnProperty.call(bk, t);
+      var kwh = has ? bk[t] : null;
+      var eWon = null;
+      if (kwh != null) {
+        var q = kstParts(t);
+        var ym = q.y + "-" + pad2(q.m);
+        if (rates && rates[ym] != null) eWon = kwh * rates[ym];
+      }
+      var qm = kstParts(t + HOUR / 2);
+      var dk = qm.y + "-" + pad2(qm.m) + "-" + pad2(qm.d);
+      var gd = gasDays ? gasDays[dk] : null;
+      var gWon = (gd && gd.w != null) ? gd.w / 24 : null;
+      var sWon = (eWon != null && gWon != null) ? (eWon + gWon) : (eWon != null ? eWon : gWon);
+      out.push({ ts: t + HOUR / 2, hourStart: t, e: eWon, g: gWon, s: sWon, kwh: kwh });
+    }
+    return out;
+  }
+
+  function costDayWindow(period, anchor) {
+    if (period === "7d") return { from: shiftDay(anchor, -6), to: anchor };
+    if (period === "15d") return { from: shiftDay(anchor, -14), to: anchor };
+    if (period === "30d") return { from: shiftDay(anchor, -29), to: anchor };
+    return { from: anchor, to: anchor };
+  }
+
+  function costHourTicks(wStart, wEnd, period) {
+    var out = [];
+    var step = (period === "today") ? 2 * HOUR : 4 * HOUR;
+    for (var t = wStart; t < wEnd - 1; t += step) {
+      var k = kstParts(t);
+      var lbl = (k.hh === 0 && period === "24h") ? (pad2(k.m) + "." + pad2(k.d)) : (pad2(k.hh) + ":00");
+      out.push({ ts: t, label: lbl });
+    }
+    return out;
+  }
+
+  function costDayTicks(from, to, period) {
+    var days = daysBetween(from, to);
+    var step = period === "30d" ? 6 : period === "15d" ? 3 : 1;
+    var out = [];
+    for (var i = 0; i < days.length; i++) {
+      if (i % step !== 0 && i !== days.length - 1) continue;
+      var q = kstParts(dayStart(days[i]));
+      out.push({ ts: dayStart(days[i]) + DAY / 2, label: pad2(q.m) + "." + pad2(q.d) });
+    }
+    return out;
+  }
+
+  function buildDayRows(daysDesc, today, ed, gd) {
+    return (daysDesc || []).map(function (day) {
+      var e = (ed && ed[day]) ? ed[day].won : null;
+      var g = (gd && gd[day]) ? gd[day].w : null;
+      var s = (e == null && g == null) ? null : ((e == null ? 0 : e) + (g == null ? 0 : g));
+      return { day: day, e: e, g: g, s: s,
+        gKind: (gd && gd[day]) ? gd[day].kind : null,
+        eStatus: (ed && ed[day]) ? (ed[day].actual ? "actual" : ed[day].forecast ? "forecast" : "est") : null };
+    });
+  }
+
+  /* 일일 화면용 — 기간별 그래프 점·눈금·리스트 행 */
+  function costDailyView(util, period, now) {
+    var elec = (util && util.elec) || {};
+    var today = elec.today || dayKey(now);
+    var ed = elecDaily(elec);
+    var gm = gasModel(util && util.gas_monthly, util && util.gas_readings);
+    var gd = gasDaily(gm, today).days;
+    var rates = elecRates(elec);
+    var view = { period: period, today: today, hourMode: false, win: null,
+      points: [], ticks: [], rows: [] };
+
+    if (period === "today" || period === "24h") {
+      view.hourMode = true;
+      var snaps = elec.hourly_snaps || [];
+      var lastTs = NaN;
+      snaps.forEach(function (s) {
+        var t = typeof s.ts === "number" ? s.ts : hourMs(s && s.ts);
+        if (isFinite(t) && !(t <= lastTs)) lastTs = t;
+      });
+      var day0 = dayStart(today);
+      if (!isFinite(lastTs)) {
+        view.rows = buildDayRows([today], today, ed, gd);
+        return view;
+      }
+      var wEnd = (period === "today") ? Math.min(lastTs, day0 + DAY) : lastTs;
+      var wStart = (period === "today") ? day0 : (lastTs - 24 * HOUR);
+      if (!(wEnd > wStart)) {
+        view.rows = buildDayRows([today], today, ed, gd);
+        return view;
+      }
+      view.win = { start: wStart, end: wEnd };
+      view.points = hourlyCostPoints(elec, gd, rates, wStart, wEnd);
+      view.ticks = costHourTicks(wStart, wEnd, period);
+      var fromDay = dayKey(wStart), toDay = dayKey(wEnd - 1);
+      view.rows = buildDayRows(daysBetween(fromDay, toDay).reverse(), today, ed, gd);
+      return view;
+    }
+
+    var wd = costDayWindow(period, today);
+    var days = daysBetween(wd.from, wd.to);
+    view.win = { start: dayStart(wd.from), end: dayStart(wd.to) + DAY };
+    view.points = days.map(function (day) {
+      var e = ed[day] ? ed[day].won : null;
+      var g = gd[day] ? gd[day].w : null;
+      var s = (e == null && g == null) ? null : ((e == null ? 0 : e) + (g == null ? 0 : g));
+      var kd = gd[day] ? gd[day].kind : null;
+      return { ts: dayStart(day) + DAY / 2, day: day, e: e, g: g, s: s,
+        kindLabel: gd[day] ? gasKindLabel(kd) : null, wd: weekdayKo(day) };
+    });
+    view.ticks = costDayTicks(wd.from, wd.to, period);
+    view.rows = buildDayRows(days.slice().reverse(), today, ed, gd);
+    return view;
+  }
+
+  /* 년월 화면용 — [{y:"2026", label:"26년", months:[{m, elec, gas, sum}(원 단위)]}] 최신 연도가 앞 */
+  function costYears(util) {
+    var elec = (util && util.elec) || {};
+    var em = elecMonthly(elec);
+    var gm = gasModel(util && util.gas_monthly, util && util.gas_readings).monthly;
+    var years = (elec.monthly_trend && elec.monthly_trend.years) || ["2024", "2025", "2026"];
+    var out = [];
+    years.slice().sort().reverse().forEach(function (y) {
+      var row = [];
+      for (var m = 1; m <= 12; m++) {
+        var ym = y + "-" + pad2(m);
+        var e = em[ym] ? em[ym].won : null;
+        var g = gm[ym] ? gm[ym].bill : null;
+        var sum = (e == null && g == null) ? null : ((e == null ? 0 : e) + (g == null ? 0 : g));
+        row.push({ m: m, elec: e, gas: g, sum: sum });
+      }
+      out.push({ y: y, label: y.slice(2) + "년", months: row });
+    });
+    return out;
+  }
+
+  /* 금액 세로축 눈금 — 0 에서 시작, 값의 4배 안팎이 되는 깔끔한 간격 */
+  function moneyScale(vals) {
+    var vs = (vals || []).filter(function (v) { return typeof v === "number" && isFinite(v); });
+    if (!vs.length) return { min: 0, max: 1000, step: 500, empty: true };
+    var hi = Math.max.apply(null, vs);
+    if (!(hi > 0)) hi = 1;
+    var steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
+    var step = steps[steps.length - 1];
+    for (var i = 0; i < steps.length; i++) {
+      if (hi / steps[i] <= 4) { step = steps[i]; break; }
+    }
+    var max = Math.ceil(hi / step) * step;
+    if (max < step * 2) max = step * 2;
+    return { min: 0, max: max, step: step, empty: false };
+  }
+
+  function tipCostDaily(p) {
+    var html = "";
+    if (p.hourStart != null) {
+      var a = kstParts(p.hourStart), b = kstParts(p.hourStart + HOUR);
+      html += '<div class="t">' + pad2(a.m) + "." + pad2(a.d) + " " +
+        pad2(a.hh) + ":00~" + pad2(b.hh) + ":00</div>";
+    } else {
+      var q = kstParts(p.ts);
+      html += '<div class="t">' + pad2(q.m) + "." + pad2(q.d) + " (" + (p.wd || "") + ")" +
+        (p.kindLabel ? " · " + p.kindLabel : "") + "</div>";
+    }
+    html += '<div><b style="color:#0e86c9">전력비</b> ' +
+      (p.e == null ? "--" : comma(Math.round(p.e)) + "원") + "</div>";
+    html += '<div><b style="color:#ef7d1a">가스비</b> ' +
+      (p.g == null ? "--" : comma(Math.round(p.g)) + "원") + "</div>";
+    html += '<div><b>합계</b> ' +
+      (p.s == null ? "--" : comma(Math.round(p.s)) + "원") + "</div>";
+    return html;
+  }
+
+  function tipCostYear(p) {
+    var lab = p.basis === "elec" ? "전력" : p.basis === "gas" ? "가스" : "합계";
+    var html = '<div class="t">' + p.m + "월 · " + lab + " (천원)</div>";
+    [["26년", "y2026", "#0d9488"], ["25년", "y2025", "#f59e0b"], ["24년", "y2024", "#6366f1"]]
+      .forEach(function (r) {
+        var v = p[r[1]];
+        html += '<div><b style="color:' + r[2] + '">' + r[0] + "</b> " +
+          (v == null ? "--" : fmt1(v) + "천원") + "</div>";
+      });
+    return html;
+  }
+
+  function actualRangeLabel(elec) {
+    var mm = elecMonthly(elec);
+    var list = Object.keys(mm).filter(function (k) { return mm[k].actual; }).sort();
+    if (!list.length) return "";
+    var f = list[0], l = list[list.length - 1];
+    return (+f.slice(2, 4)) + "." + (+f.slice(5, 7)) + "~" +
+      (+l.slice(2, 4)) + "." + (+l.slice(5, 7)) + " (" + list.length + "개월)";
+  }
+  function gasRangeLabel(util) {
+    var gm = gasModel(util && util.gas_monthly, util && util.gas_readings).monthly;
+    var list = Object.keys(gm).sort();
+    if (!list.length) return "";
+    var f = list[0], l = list[list.length - 1];
+    return (+f.slice(2, 4)) + "." + (+f.slice(5, 7)) + "~" +
+      (+l.slice(2, 4)) + "." + (+l.slice(5, 7));
+  }
+
   var API = {
     FB: FB, KST_OFFSET: KST_OFFSET, DAY: DAY, HOUR: HOUR, GAP_MS: GAP_MS, STALE_MS: STALE_MS,
     kstParts: kstParts, dayKey: dayKey, dayStart: dayStart, shiftDay: shiftDay,
@@ -508,7 +1033,16 @@
     relTime: relTime, liveState: liveState, dayLabel: dayLabel, stepFor: stepFor,
     tipHTML: tipHTML, tipHumHTML: tipHumHTML, tipPMHTML: tipPMHTML, airLabel: airLabel,
     pmText: pmText, pmParts: pmParts, linePath: linePath, xTicks: xTicks,
-    tipGestureAllowed: tipGestureAllowed
+    tipGestureAllowed: tipGestureAllowed,
+    COST_COLORS: COST_COLORS, dnum: dnum, dsFromN: dsFromN, addDays: addDays,
+    hourMs: hourMs, fmtCheon: fmtCheon, gasKindLabel: gasKindLabel,
+    elecMonthly: elecMonthly, elecRates: elecRates, elecDaily: elecDaily,
+    gasModel: gasModel, gasAllPoints: gasAllPoints, gasBillForUsage: gasBillForUsage,
+    gasAssumedEnd: gasAssumedEnd, gasDaily: gasDaily, snapBuckets: snapBuckets,
+    hourlyCostPoints: hourlyCostPoints, costDayWindow: costDayWindow,
+    costDailyView: costDailyView, costYears: costYears, moneyScale: moneyScale,
+    tipCostDaily: tipCostDaily, tipCostYear: tipCostYear,
+    actualRangeLabel: actualRangeLabel, gasRangeLabel: gasRangeLabel
   };
   try { W.__homeTempTest = API; } catch (e) {}
 
@@ -540,7 +1074,14 @@
     loadingMonths: false,
     monthLoading: null,
     view: "home",
-    charts: {}
+    charts: {},
+    costTab: "daily",
+    costPeriod: "today",
+    costBasis: "sum",
+    util: null,
+    utilAt: 0,
+    utilLoading: false,
+    utilPromise: null
   };
 
   function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
@@ -998,8 +1539,338 @@
   function hideTip(name) {
     var c = state.charts[name];
     if (c && c.layer) c.layer.setAttribute("opacity", "0");
-    var tip = $({ temp: "tipTemp", hum: "tipHum", pm: "tipPM" }[name] || ("tip" + name));
+    var tip = $({ temp: "tipTemp", hum: "tipHum", pm: "tipPM", costDaily: "tipCostDaily", costYear: "tipCostYear" }[name] || ("tip" + name));
     if (tip) tip.classList.remove("on");
+  }
+
+  /* ---------------- 전력·가스비 화면 ---------------- */
+  function hhmm(s) { var m = /(\d{2}:\d{2})/.exec(String(s || "")); return m ? m[1] : ""; }
+
+  /* 자료 읽기 — PWA 는 Firebase(board/emis_power · board/kyle_gas)를 직접 읽는다.
+     (피클 미니앱의 app.js 는 이 함수만 백엔드 api/utility 를 부른다.) */
+  function fetchUtility() {
+    var base = FB.replace(/\/home_temp$/, "");
+    return Promise.all([
+      W.fetch(base + "/emis_power/latest.json", { cache: "no-store" }),
+      W.fetch(base + "/kyle_gas/monthly_history.json", { cache: "no-store" }),
+      W.fetch(base + "/kyle_gas/readings.json", { cache: "no-store" })
+    ]).then(function (rs) {
+      if (!rs[0] || !rs[0].ok || !rs[1] || !rs[1].ok || !rs[2] || !rs[2].ok) throw new Error("HTTP");
+      return Promise.all([rs[0].json(), rs[1].json(), rs[2].json()]);
+    }).then(function (a) {
+      return { ok: true, elec: a[0] || {}, gas_monthly: a[1] || {}, gas_readings: a[2] || {} };
+    });
+  }
+
+  function loadUtility(force) {
+    if (state.utilLoading && state.utilPromise) return state.utilPromise;
+    var now = Date.now();
+    if (!force && state.util && now - state.utilAt < 60000) return Promise.resolve();
+    state.utilLoading = true;
+    if (state.view === "cost" && !state.util) setText($("costSub"), "불러오는 중…");
+    state.utilPromise = fetchUtility().then(function (raw) {
+      state.util = raw;
+      state.utilAt = Date.now();
+      state.utilLoading = false;
+      state.utilPromise = null;
+      renderCost();
+    }).catch(function () {
+      state.utilLoading = false;
+      state.utilPromise = null;
+      if (!state.util) setText($("costSub"), "불러오지 못했습니다 — 새로고침을 눌러 주세요");
+      else renderCostChrome();
+    });
+    return state.utilPromise;
+  }
+
+  function renderCostChrome() {
+    var tabs = doc.querySelectorAll("[data-costtab]");
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-costtab") === state.costTab ? "true" : "false");
+    }
+    var per = doc.querySelectorAll("[data-cperiod]");
+    for (var j = 0; j < per.length; j++) {
+      per[j].setAttribute("aria-selected", per[j].getAttribute("data-cperiod") === state.costPeriod ? "true" : "false");
+    }
+    var bas = doc.querySelectorAll("[data-cbasis]");
+    for (var k = 0; k < bas.length; k++) {
+      bas[k].setAttribute("aria-selected", bas[k].getAttribute("data-cbasis") === state.costBasis ? "true" : "false");
+    }
+    if ($("costDaily")) $("costDaily").hidden = state.costTab !== "daily";
+    if ($("costMonthly")) $("costMonthly").hidden = state.costTab !== "monthly";
+    var u = state.util;
+    if (u) {
+      var e = u.elec || {}, gm = u.gas_monthly || {};
+      setText($("costSub"), "전기 " + (hhmm(e.updated) || "--") + " · 가스 " +
+        (hhmm(gm.updated) || "--") + " 기준");
+    }
+  }
+
+  /* 금액 꺾은선 그래프 공통 — showTip/hideTip/bindChart(state.charts[name])를 그대로 쓴다. */
+  function drawMoneyChart(name, o) {
+    var svg = o.svg, host = o.host;
+    if (!svg || !host) return;
+    var w = Math.max(280, Math.round(host.clientWidth || 360));
+    var h = Math.round(host.clientHeight || 190);
+    var padL = o.padL || 36, padR = 8, padT = 10, padB = 22;
+    var iw = w - padL - padR, ih = h - padT - padB;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    svg.setAttribute("preserveAspectRatio", "none");
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var pts = o.points || [];
+    var allVals = [];
+    (o.lines || []).forEach(function (ln) {
+      pts.forEach(function (p) {
+        var v = p[ln.key];
+        if (typeof v === "number" && isFinite(v)) allVals.push(v);
+      });
+    });
+    if (!allVals.length) {
+      if (o.empty) o.empty.hidden = false;
+      setText(o.rangeLbl, "");
+      state.charts[name] = null;
+      return;
+    }
+    if (o.empty) o.empty.hidden = true;
+    var sc = moneyScale(allVals);
+    setText(o.rangeLbl, o.fmtRange ? o.fmtRange(Math.min.apply(null, allVals), Math.max.apply(null, allVals)) : "");
+    var span = Math.max(1, o.win.end - o.win.start);
+    var xFor = function (ts) { return padL + (ts - o.win.start) / span * iw; };
+    var yFor = function (v) { return padT + (sc.max - v) / (sc.max - sc.min) * ih; };
+
+    ticks(sc.min, sc.max, sc.step).forEach(function (v) {
+      var y = yFor(v);
+      svg.appendChild(el("line", { x1: padL, x2: w - padR, y1: y, y2: y, "class": "grid" }));
+      var t = el("text", { x: padL - 4, y: y + 3, "class": "axis", "text-anchor": "end" });
+      t.textContent = o.fmtY ? o.fmtY(v) : String(v);
+      svg.appendChild(t);
+    });
+
+    (o.ticks || []).forEach(function (tk) {
+      if (tk.ts < o.win.start - 1000 || tk.ts > o.win.end + 1000) return;
+      var e = el("text", { x: xFor(tk.ts), y: h - 4, "class": "axis", "text-anchor": "middle" });
+      e.textContent = tk.label;
+      svg.appendChild(e);
+    });
+
+    (o.lines || []).forEach(function (ln) {
+      var ser = [];
+      pts.forEach(function (p) {
+        var v = p[ln.key];
+        if (typeof v === "number" && isFinite(v)) ser.push({ ts: p.ts, v: v });
+      });
+      segments(ser, o.gap).forEach(function (seg) {
+        svg.appendChild(el("path", {
+          d: linePath(seg, xFor, yFor), fill: "none", stroke: ln.color,
+          "stroke-width": String(ln.width || 2), "stroke-linejoin": "round", "stroke-linecap": "round"
+        }));
+      });
+      if (o.markers && ser.length && ser.length <= 40) {
+        ser.forEach(function (p) {
+          svg.appendChild(el("circle", { cx: xFor(p.ts), cy: yFor(p.v), r: 1.9, fill: ln.color, "fill-opacity": ".85" }));
+        });
+      }
+      if (ser.length) {
+        var last = ser[ser.length - 1];
+        svg.appendChild(el("circle", { cx: xFor(last.ts), cy: yFor(last.v), r: 3, fill: ln.color, stroke: "#fff", "stroke-width": 1.5 }));
+      }
+    });
+
+    /* 터치 레이어 — 한 손가락 툴팁 / 두 손가락 핀치 줌은 bindPinchZoom 이 맡는다 */
+    var layer = el("g", { opacity: "0" });
+    var vline = el("line", { y1: padT, y2: padT + ih, stroke: "rgba(13,46,82,.28)", "stroke-width": "1", "stroke-dasharray": "3 3" });
+    layer.appendChild(vline);
+    var dots = {};
+    (o.lines || []).forEach(function (ln) {
+      var c = el("circle", { r: 3.6, fill: ln.color, stroke: "#fff", "stroke-width": 1.5 });
+      dots[ln.key] = c;
+      layer.appendChild(c);
+    });
+    svg.appendChild(layer);
+    svg.appendChild(el("rect", { x: padL, y: 0, width: iw, height: h, fill: "transparent", style: "cursor:crosshair" }));
+
+    state.charts[name] = {
+      cfg: {
+        svg: svg, tip: o.tip,
+        lines: (o.lines || []).map(function (l) { return { room: l.key, color: l.color }; }),
+        tipFn: o.tipFn
+      },
+      geo: { w: w, h: h, padL: padL, ih: ih, padT: padT, xFor: xFor, yFor: yFor, win: o.win },
+      layer: layer, vline: vline, dots: dots, points: pts
+    };
+    if (!svg.__costBound) { bindChart(name, svg); svg.__costBound = true; }
+    hideTip(name);
+  }
+
+  function drawCostDailyChart(v) {
+    var lines = [
+      { key: "s", color: COST_COLORS.sum, width: 2.4 },
+      { key: "e", color: COST_COLORS.elec, width: 1.9 },
+      { key: "g", color: COST_COLORS.gas, width: 1.9 }
+    ];
+    drawMoneyChart("costDaily", {
+      svg: $("svgCostDaily"), host: $("chartCostDaily"), tip: $("tipCostDaily"),
+      empty: $("emptyCostDaily"), rangeLbl: $("rangeCostDaily"),
+      lines: lines, points: v.points, win: v.win || { start: 0, end: 1 },
+      ticks: v.ticks, gap: v.hourMode ? 1.5 * HOUR : 1.5 * DAY, markers: true,
+      fmtY: function (x) { return comma(Math.round(x)); },
+      fmtRange: function (a, b) { return comma(Math.round(a)) + "~" + comma(Math.round(b)) + "원"; },
+      tipFn: tipCostDaily
+    });
+  }
+
+  function drawCostYearChart(years, basis) {
+    var STEP = HOUR;
+    var defs = [[2026, "y2026"], [2025, "y2025"], [2024, "y2024"]];
+    var byYear = {};
+    (years || []).forEach(function (yr) { byYear[yr.y] = yr; });
+    var points = [];
+    for (var m = 1; m <= 12; m++) {
+      var p = { ts: (m - 1) * STEP, m: m, basis: basis };
+      defs.forEach(function (d) {
+        var yr = byYear[String(d[0])];
+        var c = yr ? yr.months[m - 1] : null;
+        var v = c ? c[basis] : null;
+        p[d[1]] = (v == null) ? null : v / 1000;
+      });
+      points.push(p);
+    }
+    var lines = defs.map(function (d) {
+      return { key: d[1], color: COST_COLORS[String(d[0])], width: d[0] === 2026 ? 2.4 : 1.9 };
+    });
+    var mticks = points.map(function (p) { return { ts: p.ts, label: p.m + "월" }; });
+    drawMoneyChart("costYear", {
+      svg: $("svgCostYear"), host: $("chartCostYear"), tip: $("tipCostYear"),
+      empty: $("emptyCostYear"), rangeLbl: $("rangeCostYear"),
+      lines: lines, points: points, win: { start: -0.5 * STEP, end: 11.5 * STEP },
+      ticks: mticks, gap: 1.5 * STEP, markers: true, padL: 34,
+      fmtY: function (x) { return String(Math.round(x)); },
+      fmtRange: function (a, b) { return fmt1(a) + "~" + fmt1(b) + "천원"; },
+      tipFn: tipCostYear
+    });
+  }
+
+  function renderCostDailyTable(v) {
+    var body = $("costDailyBody");
+    if (!body) return;
+    var rows = v.rows || [];
+    setText($("costDailyCnt"), rows.length ? rows.length + "일 · 단위 원" : "단위 원");
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--dim)">' +
+        (state.utilLoading ? "불러오는 중…" : "전력·가스비 자료가 없습니다.") + "</td></tr>";
+      return;
+    }
+    body.innerHTML = rows.map(function (r) {
+      var q = kstParts(dayStart(r.day));
+      var isToday = r.day === v.today;
+      var note = (r.g == null) ? "가스 없음" : gasKindLabel(r.gKind);
+      if (isToday) note = "오늘 · " + note;
+      return "<tr" + (isToday ? ' class="isToday"' : "") + ">" +
+        "<td>" + pad2(q.m) + "." + pad2(q.d) + '<span class="wd">' + weekdayKo(r.day) + "</span></td>" +
+        '<td class="won">' + (r.e == null ? '<span class="miss">-</span>' : comma(Math.round(r.e))) + "</td>" +
+        '<td class="won">' + (r.g == null ? '<span class="miss">-</span>' : comma(Math.round(r.g))) + "</td>" +
+        '<td class="won sum">' + (r.s == null ? '<span class="miss">-</span>' : comma(Math.round(r.s))) + "</td>" +
+        '<td class="note">' + note + "</td></tr>";
+    }).join("");
+  }
+
+  function renderCostYearTable(years, forecastYm) {
+    var body = $("costYearBody");
+    if (!body) return;
+    var html = "";
+    (years || []).forEach(function (yr) {
+      ["elec", "gas", "sum"].forEach(function (k, idx) {
+        var cls = [];
+        if (idx === 0) cls.push("grpstart");
+        if (k === "sum") cls.push("totalrow");
+        var total = 0, any = false;
+        var cells = yr.months.map(function (c) {
+          var v = c[k];
+          if (v == null) return '<td class="z">-</td>';
+          any = true; total += v;
+          var txt = fmtCheon(v);
+          var ym = yr.y + "-" + pad2(c.m);
+          if (forecastYm && ym === forecastYm && (k === "elec" || k === "sum")) txt += '<span class="star">*</span>';
+          return "<td>" + txt + "</td>";
+        }).join("");
+        html += '<tr' + (cls.length ? ' class="' + cls.join(" ") + '"' : "") + ">" +
+          (idx === 0 ? '<th class="stk0" rowspan="3">' + yr.y.slice(2) + "년</th>" : "") +
+          '<th class="stk1">' + (k === "elec" ? "전력" : k === "gas" ? "가스" : "합계") + "</th>" +
+          cells + '<td class="sumcol">' + (any ? (total / 1000).toFixed(1) : "-") + "</td></tr>";
+      });
+    });
+    body.innerHTML = html;
+  }
+
+  function costDailyNote(v) {
+    if (v && v.hourMode) {
+      return "<b>시간별</b> 전력비는 EMIS 시간별 스냅샷 기준이에요. 오래 비어 있던 구간은 경과시간으로 균등 배분했어요. <b>가스비</b>는 일 단위 검침값을 24시간 균등 배분한 참고선이에요.";
+    }
+    return "<b>전력비</b>는 월 전력비(실제 고지서 우선, 없으면 복지할인 반영 계산)를 사용량 비례로 나눈 날짜별 금액. <b>가스비</b>는 자가검침·중간점검 차이(㎥)에 주기 청구액(확정 청구 우선, 진행 중이면 같은 달 실적 보간)을 배분했어요.";
+  }
+  function costDailyListNote(u) {
+    var e = (u && u.elec) || {};
+    var fm = e.forecast_month || {};
+    var extra = "";
+    if (e.month && fm.est_total_welfare_bill != null && e.current_kwh != null && fm.elapsed_days != null) {
+      extra = " " + (+e.month.slice(5, 7)) + "월 전력은 " + fm.elapsed_days + "일까지 " +
+        comma(Math.round(e.current_kwh)) + "kWh 사용, 당월 예상 " +
+        comma(Math.round(fm.est_total_welfare_bill)) + "원 기준 배분이에요.";
+    }
+    return "비고 · 자가검침(월 마감 검침) · 중간점검(사진 검침) · 추정(검침 없는 날 보간). 전력은 날짜별 배분이라 모두 추정입니다." + extra;
+  }
+  function costYearNote(u, basis) {
+    var e = (u && u.elec) || {};
+    var fm = e.forecast_month || {};
+    var ar = actualRangeLabel(e);
+    var gr = gasRangeLabel(u);
+    var elecTxt = ar ? "아파트아이 실제 고지서(" + ar + ") 우선, 그 밖은 복지할인 반영 계산값" : "복지할인 반영 계산값";
+    var gasTxt = gr ? "서울도시가스 확정 청구(" + gr + ")" : "서울도시가스 청구액";
+    var base = basis === "elec" ? "<b>전력비</b>: " + elecTxt + "."
+      : basis === "gas" ? "<b>가스비</b>: " + gasTxt + "."
+      : "<b>합계</b> = 전력비(" + elecTxt + ") + 가스(" + gasTxt + ").";
+    if (e.month && fm.est_total_welfare_bill != null && e.current_kwh != null && fm.elapsed_days != null) {
+      base += " " + (+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) + "월 전력(*)은 " + fm.elapsed_days +
+        "일까지 " + comma(Math.round(e.current_kwh)) + "kWh · 당월 예상 " +
+        comma(Math.round(fm.est_total_welfare_bill)) + "원 기준.";
+    }
+    return base;
+  }
+  function costYearListNote(u) {
+    var e = (u && u.elec) || {};
+    var cur = "";
+    if (e.month) {
+      cur = "<b>*</b> " + (+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) +
+        "월 전력은 진행 중 예상치예요. ";
+    }
+    return cur + "전력은 아파트아이 실제 고지서를 우선하고 그 밖은 EMIS 표준요금에 장애인 복지할인을 반영해 계산한 값. 가스는 서울도시가스 청구액이며 월은 검침 주기 기준(예: 12월분 = 11.12~12.11)이에요.";
+  }
+
+  function syncCostHint() {
+    var wrap = $("costDailyWrap"), sc = $("costDailyScroll");
+    if (wrap && sc) wrap.setAttribute("data-more", moreBelow(sc.scrollTop, sc.clientHeight, sc.scrollHeight) ? "1" : "0");
+  }
+
+  function renderCost() {
+    renderCostChrome();
+    var u = state.util;
+    if (!u) return;
+    if (state.costTab === "daily") {
+      var v = costDailyView(u, state.costPeriod, Date.now());
+      drawCostDailyChart(v);
+      renderCostDailyTable(v);
+      if ($("noteCostDaily")) $("noteCostDaily").innerHTML = costDailyNote(v);
+      if ($("noteCostList")) $("noteCostList").innerHTML = costDailyListNote(u);
+      syncCostHint();
+    } else {
+      var years = costYears(u);
+      drawCostYearChart(years, state.costBasis);
+      renderCostYearTable(years, (u.elec || {}).month || "");
+      if ($("noteCostYear")) $("noteCostYear").innerHTML = costYearNote(u, state.costBasis);
+      if ($("noteCostYearList")) $("noteCostYearList").innerHTML = costYearListNote(u);
+      setText($("costYearCnt"), "단위: 천원");
+    }
   }
 
   /* ---------------- 요약 · 표 (통계 화면) ---------------- */
@@ -1156,12 +2027,16 @@
     state.view = view;
     $("viewHome").hidden = view !== "home";
     $("viewDetail").hidden = view !== "detail";
+    if ($("viewCost")) $("viewCost").hidden = view !== "cost";
     try { W.scrollTo(0, 0); } catch (e) {}
     if (view === "detail") {
       renderSummary(); renderChrome();
       setMonth(state.monthOpen);
       /* 월별 기록은 통계 화면에 들어올 때 처음 받는다 — 첫 화면을 여는 값을 줄인다 */
       if (!state.months.length && !state.loadingMonths) loadMonths();
+    } else if (view === "cost") {
+      renderCost();
+      loadUtility();
     } else {
       /* 숨겨진 동안(높이 0)에 그렸을 수 있으니 다시 그린다 — 그래프가 남는 높이를 채운다.
          아직 기간 창이 없으면(첫 진입) renderAll 이 그린다. */
@@ -1176,6 +2051,9 @@
       state.monthOpen = m ? m[1] : null;
       setView("detail");
       if (!state.months.length && !state.loadingMonths) loadMonths();
+    } else if (h.indexOf("#/cost") === 0) {
+      state.monthOpen = null;
+      setView("cost");
     } else {
       state.monthOpen = null;
       setView("home");
@@ -1185,6 +2063,11 @@
   function goDetail() {
     if (W.location.hash === "#/stats") { setView("detail"); return; }
     W.location.hash = "#/stats";
+  }
+
+  function goCost() {
+    if (W.location.hash === "#/cost") { setView("cost"); return; }
+    W.location.hash = "#/cost";
   }
 
   /* 실내온도 화면으로 — 해시를 지우고 바로 첫 화면(뒤로가기 기록은 쌓지 않는다) */
@@ -1200,6 +2083,7 @@
 
   /* 달 상세에서 ← — 월 목록으로, 목록에서는 첫 화면으로 */
   function goBack() {
+    if (state.view === "cost") { goHome(); return; }
     if (state.monthOpen) { closeMonth(); return; }
     goHome();
   }
@@ -1252,13 +2136,23 @@
       }
       var go = t.closest("[data-go]");
       if (go) {
-        if (go.getAttribute("data-go") === "detail") goDetail(); else goHome();
+        var gv = go.getAttribute("data-go");
+        if (gv === "detail") goDetail();
+        else if (gv === "cost") goCost();
+        else goHome();
         return;
       }
+      var ctab = t.closest("[data-costtab]");
+      if (ctab) { state.costTab = ctab.getAttribute("data-costtab"); renderCost(); return; }
+      var cper = t.closest("[data-cperiod]");
+      if (cper) { state.costPeriod = cper.getAttribute("data-cperiod"); renderCost(); return; }
+      var cbas = t.closest("[data-cbasis]");
+      if (cbas) { state.costBasis = cbas.getAttribute("data-cbasis"); renderCost(); return; }
       var month = t.closest("[data-month]");
       if (month) { openMonth(month.getAttribute("data-month")); return; }
       if (t.closest("#btnMonthList")) { closeMonth(); return; }
       if (t.closest("#btnBack")) { goBack(); return; }
+      if (t.closest("#btnCostBack")) { goBack(); return; }
       if (t.closest("#btnHome")) { goHome(); return; }
     });
 
@@ -1271,6 +2165,18 @@
         b.textContent = "🔄 새로고침";
       });
     });
+
+    if ($("btnCostRefresh")) {
+      $("btnCostRefresh").addEventListener("click", function () {
+        var b = $("btnCostRefresh");
+        b.classList.add("on");
+        b.textContent = "⏳";
+        loadUtility(true).then(function () {
+          b.classList.remove("on");
+          b.textContent = "🔄 새로고침";
+        });
+      });
+    }
 
     $("btnInstall").addEventListener("click", function (ev) {
       ev.preventDefault();
@@ -1287,23 +2193,32 @@
 
     W.addEventListener("hashchange", routeFromHash);
     doc.addEventListener("visibilitychange", function () {
-      if (doc.visibilityState === "visible") { pollLatest(); drawChart("temp"); drawChart("hum"); drawChart("pm"); }
+      if (doc.visibilityState === "visible") {
+        pollLatest(); drawChart("temp"); drawChart("hum"); drawChart("pm");
+        if (state.view === "cost") { if (state.util) renderCost(); loadUtility(); }
+      }
     });
     var tscroll = $("tableScroll");
     if (tscroll) tscroll.addEventListener("scroll", syncTableHint, { passive: true });
     var mscroll = $("monthScroll");
     if (mscroll) mscroll.addEventListener("scroll", syncTableHint, { passive: true });
+    var cscroll = $("costDailyScroll");
+    if (cscroll) cscroll.addEventListener("scroll", syncCostHint, { passive: true });
 
     W.addEventListener("resize", function () {
       drawChart("temp"); drawChart("hum"); drawChart("pm"); syncTableHint();
+      if (state.view === "cost") renderCost();
     });
     W.addEventListener("orientationchange", function () {
-      setTimeout(function () { drawChart("temp"); drawChart("hum"); drawChart("pm"); }, 250);
+      setTimeout(function () {
+        drawChart("temp"); drawChart("hum"); drawChart("pm");
+        if (state.view === "cost") renderCost();
+      }, 250);
     });
 
     W.setInterval(pollLatest, 60 * 1000);
     W.setInterval(function () {
-      if (doc.visibilityState === "visible") reloadAll();
+      if (doc.visibilityState === "visible") { reloadAll(); if (state.view === "cost") loadUtility(); }
     }, 5 * 60 * 1000);
   }
 
@@ -1315,6 +2230,7 @@
     fetchDayKeys();
     /* 첫 화면은 캐시가 비어 있으니 지금 보이는 기간의 날짜만 받는다. */
     load(false);
+    loadUtility();
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
   else init();

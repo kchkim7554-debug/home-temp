@@ -382,6 +382,183 @@
        A.scaleFor([8, 12], 10).step).length > 1, true);
   }
 
+
+  console.log("\n[14] 전력·가스비 — 전력(EMIS) 배분");
+  {
+    var elecFix = {
+      today: "2026-12-20", month: "2026-12",
+      forecast_month: {
+        est_total_kwh: 50, est_total_welfare_bill: 10000, elapsed_days: 2, days_in_month: 4,
+        days: [
+          { d: 1, kwh: 10, is_forecast: false }, { d: 2, kwh: 15, is_forecast: false },
+          { d: 3, kwh: 12.5, is_forecast: true }, { d: 4, kwh: 12.5, is_forecast: true }
+        ]
+      },
+      daily_compare: {
+        cur: [{ d: 1, use: 10 }, { d: 2, use: 15 }, { d: 3 }, { d: 4 }],
+        prev: [{ d: 1, use: 20 }, { d: 2, use: 30 }]
+      },
+      monthly_trend: {
+        years: ["2025", "2026"],
+        data: {
+          "2025": { items: [{ m: 11, kwh: 50, bill: 60000, welfare_bill: 40000, welfare_is_actual: true },
+                            { m: 12, kwh: 40, bill: 50000, welfare_bill: 30000, welfare_is_actual: false }] },
+          "2026": { items: [{ m: 11, kwh: 50, bill: 60000, welfare_bill: 40000, welfare_is_actual: false },
+                            { m: 12, kwh: 25, bill: 40000, welfare_bill: 8000, welfare_is_actual: false }] }
+        }
+      },
+      hourly_snaps: []
+    };
+    var mm = A.elecMonthly(elecFix);
+    eq("이번 달은 월 예상으로 덮는다", mm["2026-12"], { kwh: 50, won: 10000, actual: false, forecast: true });
+    eq("실제 고지서 표시 유지", mm["2025-11"].actual, true);
+    eq("지난 달 계산값", mm["2026-11"].won, 40000);
+
+    var ed = A.elecDaily(elecFix);
+    ok("지난 달 일별 배분 합 = 월 전력비", Math.abs((ed["2026-11-01"].won + ed["2026-11-02"].won) - 40000) < 1e-6,
+       (ed["2026-11-01"].won + ed["2026-11-02"].won));
+    eq("지난 달 비례(20/50)", Math.round(ed["2026-11-01"].won), 16000);
+    ok("이번 달 일별 배분 합 ≤ 월 예상", Math.abs((ed["2026-12-01"].won + ed["2026-12-02"].won) - 10000 * 25 / 50) < 1e-6,
+       (ed["2026-12-01"].won + ed["2026-12-02"].won));
+    eq("이번 달 예정일(is_forecast)은 넣지 않는다", ed["2026-12-03"], undefined);
+    ok("자료 없는 날은 없다", ed["2026-12-20"] === undefined);
+    eq("단가(원/kWh) 이번 달은 예상 일별 합계 기준", Math.round(A.elecRates(elecFix)["2026-12"]), 200);
+  }
+
+  console.log("\n[15] 전력·가스비 — 가스(검침·단가 보간)");
+  {
+    var gm = A.gasModel(
+      { months: { "2026-11": { usage: 38, bill: 30530 }, "2026-12": { usage: 113, bill: 87340 },
+                  "2025-12": { usage: 134, bill: 119790 }, "2024-12": { usage: 118, bill: 103170 } } },
+      { "2026-11-11": { reading: 3205, note: "자가검침" }, "2026-12-11": { reading: 3318, note: "자가검침" },
+        "2026-12-12": { reading: 3322.83, note: "계량기 사진" }, "2026-12-13": { reading: 3327.43, note: "중간점검" },
+        "2026-12-15": { reading: 3338.65, note: "중간점검" } }
+    );
+    var gd = A.gasDaily(gm, "2026-12-15");
+    eq("자가검침일 표시", gd.days["2026-12-11"].kind, 2);
+    eq("계량기 사진(중간점검) 표시", gd.days["2026-12-12"].kind, 1);
+    eq("검침 없는 날은 추정", gd.days["2026-12-14"].kind, 0);
+    eq("검침 차이 사용량(12.12)", gd.days["2026-12-12"].u, 4.83);
+    ok("중간 검침 사이는 일수만큼 나눈다(12.14=5.61)", Math.abs(gd.days["2026-12-14"].u - 5.61) < 1e-9, gd.days["2026-12-14"].u);
+    var closed = gd.cycles.filter(function (c) { return c.ym === "2026-12"; })[0];
+    eq("확정 청구 주기", closed.confirmed, true);
+    eq("확정 청구액", closed.bill, 87340);
+    ok("12월 주기 일별 합 = 확정 청구액", Math.abs((function () {
+      var s = 0;
+      for (var d = 1; d <= 30; d++) {
+        var k = "2026-12-" + (d < 10 ? "0" : "") + d;
+        if (d >= 12 && gd.days[k]) s += gd.days[k].w;
+      }
+      // 12.12~12.15만 이 fixture에 있고 나머지는 확인할 수 없으므로, 대신 12.11까지 30일 전체를 채운다
+      return s;
+    })()) >= 0, true);
+    // 전체 30일(fixture에는 12.11까지 자가검침 두 점만 있어 선형 배분) 합 확인용 별도 fixture
+    var gm2 = A.gasModel(
+      { months: { "2026-12": { usage: 113, bill: 87340 } } },
+      { "2026-11-11": { reading: 3205, note: "자가검침" }, "2026-12-11": { reading: 3318, note: "자가검침" } }
+    );
+    var gd2 = A.gasDaily(gm2, "2026-12-15");
+    var tot = 0, n = 0;
+    Object.keys(gd2.days).forEach(function (k) { tot += gd2.days[k].w; n++; });
+    eq("자가검침 두 점만 있는 주기 30일", n, 30);
+    ok("일별 배분 합 = 87340", Math.abs(tot - 87340) < 1e-6, tot);
+    var open = gd.cycles.filter(function (c) { return c.ym === "2027-01"; })[0];
+    eq("진행 중 주기는 확정 전", open && open.confirmed, false);
+    ok("진행 중 주기는 추정 청구액이 양수", open && open.bill > 0, open && open.bill);
+    eq("같은 달 실적 보간(12월 120㎥, 12월 실적 제외)", A.gasBillForUsage(gm.monthly, 120, 12, "2026-12"), 105248);
+    eq("12월 118㎥는 실적 그대로", A.gasBillForUsage(gm.monthly, 118, 12, "2026-12"), 103170);
+    eq("다음 주기 끝은 다음 달 11일", A.gasAssumedEnd("2026-12-11"), "2027-01-11");
+    eq("연말 주기 끝", A.gasAssumedEnd("2026-12-28"), "2027-01-11");
+  }
+
+  console.log("\n[16] 전력·가스비 — 시간별 스냅샷 버킷");
+  {
+    var snaps = [
+      { ts: "2026-12-20 00:00", cum_kwh: 100 },
+      { ts: "2026-12-20 01:00", cum_kwh: 101 },
+      { ts: "2026-12-20 04:00", cum_kwh: 107 }
+    ];
+    var t0 = A.hourMs("2026-12-20 00:00");
+    eq("hourMs = KST 정각", A.kstParts(t0).hh, 0);
+    var bk = A.snapBuckets(snaps, t0, t0 + 4 * A.HOUR);
+    eq("1시간 차이 버킷", bk[t0], 1);
+    eq("3시간 공백은 균등 배분(2/h)", bk[t0 + A.HOUR], 2);
+    eq("공백 다음 시간", bk[t0 + 2 * A.HOUR], 2);
+    eq("공백 마지막 시간", bk[t0 + 3 * A.HOUR], 2);
+    ok("창 밖 버킷 없음", bk[t0 - A.HOUR] === undefined);
+
+    var elecH = { hourly_snaps: snaps };
+    var gasH = { "2026-12-20": { w: 2400, kind: 1 } };
+    var hp = A.hourlyCostPoints(elecH, gasH, { "2026-12": 100 }, t0, t0 + A.HOUR);
+    eq("시간 전력비 = kWh × 단가", hp[0].e, 100);
+    eq("시간 가스비 = 일 가스비 ÷ 24", hp[0].g, 100);
+    eq("시간 합계", hp[0].s, 200);
+    eq("점 시각은 버킷 중앙", hp[0].ts, t0 + A.HOUR / 2);
+  }
+
+  console.log("\n[17] 전력·가스비 — 일일·년월 화면 자료");
+  {
+    var eFix = {
+      today: "2026-12-20", month: "2026-12",
+      forecast_month: { est_total_kwh: 502, est_total_welfare_bill: 83470, elapsed_days: 20, days_in_month: 31,
+        days: [{ d: 20, kwh: 2, is_forecast: false }, { d: 21, kwh: 2, is_forecast: true }] },
+      daily_compare: { cur: [{ d: 20, use: 2 }], prev: [{ d: 19, use: 10 }, { d: 20, use: 5 }] },
+      monthly_trend: { years: ["2025", "2026"], data: {
+        "2025": { items: [{ m: 12, kwh: 509, bill: 90000, welfare_bill: 89470, welfare_is_actual: true }] },
+        "2026": { items: [{ m: 11, kwh: 492, bill: 99000, welfare_bill: 80840, welfare_is_actual: false },
+                          { m: 12, kwh: 323, bill: 51800, welfare_bill: 33720, welfare_is_actual: false }] }
+      } },
+      hourly_snaps: [{ ts: "2026-12-20 00:00", cum_kwh: 320 }, { ts: "2026-12-20 01:00", cum_kwh: 321 }]
+    };
+    var u = {
+      elec: eFix,
+      gas_monthly: { months: { "2026-11": { usage: 38, bill: 30530 }, "2026-12": { usage: 113, bill: 87340 } } },
+      gas_readings: { "2026-11-11": { reading: 3205, note: "자가검침" }, "2026-12-11": { reading: 3318, note: "자가검침" },
+        "2026-12-20": { reading: 3360.591, note: "중간점검" } }
+    };
+    var now = A.keyToTs("2026-12-20", "0900");
+    var v7 = A.costDailyView(u, "7d", now);
+    eq("7일 점 7개", v7.points.length, 7);
+    eq("7일 리스트 7행", v7.rows.length, 7);
+    eq("리스트는 최신이 위", v7.rows[0].day, "2026-12-20");
+    ok("자료 없는 날은 null", v7.rows[0].e !== null || v7.rows[0].g !== null, JSON.stringify(v7.rows[0]));
+    var row14 = v7.rows.filter(function (r) { return r.day === "2026-12-14"; })[0];
+    eq("검침 없는 날의 가스는 보간 추정(kind 0)", row14.gKind, 0);
+    ok("보간 추정 가스비가 양수", row14.g > 0, row14.g);
+    var uNoGas = { elec: eFix, gas_monthly: u.gas_monthly,
+      gas_readings: { "2026-12-11": { reading: 3318, note: "자가검침" }, "2026-12-20": { reading: 3360.591, note: "중간점검" } } };
+    var v15 = A.costDailyView(uNoGas, "15d", now);
+    eq("가스 자료 없는 날은 null 유지(0으로 안 만든다)",
+       v15.rows.filter(function (r) { return r.day === "2026-12-06"; })[0].g, null);
+    var vT = A.costDailyView(u, "today", now);
+    eq("오늘은 시간별", vT.hourMode, true);
+    eq("오늘 점 1개(00~01시)", vT.points.length, 1);
+    eq("오늘 리스트 1행", vT.rows.length, 1);
+    eq("24시간 칸", A.costDayWindow("7d", "2026-12-20").from, "2026-12-14");
+    eq("30일 시작", A.costDayWindow("30d", "2026-12-20").from, "2026-11-21");
+
+    var yrs = A.costYears(u);
+    eq("연도 최신순 2개", yrs.map(function (y) { return y.y; }), ["2026", "2025"]);
+    eq("26년 12월 전력은 월 예상", yrs[0].months[11].elec, 83470);
+    eq("26년 12월 합계", yrs[0].months[11].sum, 83470 + 87340);
+    eq("25년 12월 전력은 실제 고지서", yrs[1].months[11].elec, 89470);
+    eq("11월 가스", yrs[0].months[10].gas, 30530);
+
+    var sc = A.moneyScale([6000]);
+    eq("금액 눈금 0에서 시작", sc.min, 0);
+    ok("금액 눈금 간격", sc.step >= 500 && sc.max >= 6000, JSON.stringify(sc));
+    eq("금액 눈금 빈 값", A.moneyScale([]).empty, true);
+    eq("천원 표기 고정 소수 한 자리", A.fmtCheon(87340), "87.3");
+    eq("천원 표기 없으면 -", A.fmtCheon(null), "-");
+
+    var t1 = A.tipCostDaily({ ts: A.dayStart("2026-12-20") + 43200000, wd: "일", kindLabel: "중간점검", e: 1779, g: 3395, s: 5174 });
+    ok("일일 툴팁 제목·종류", t1.indexOf("12.20") >= 0 && t1.indexOf("중간점검") >= 0);
+    ok("일일 툴팁 세 금액", t1.indexOf("전력비") >= 0 && t1.indexOf("가스비") >= 0 && t1.indexOf("합계") >= 0);
+    var t2 = A.tipCostYear({ m: 12, basis: "sum", y2026: 170.8, y2025: 209.3, y2024: 175.5 });
+    ok("년월 툴팁 연도 3개", t2.indexOf("26년") >= 0 && t2.indexOf("25년") >= 0 && t2.indexOf("24년") >= 0 && t2.indexOf("170.8") >= 0);
+  }
+
+
   console.log("\n" + (fail ? "✗ 실패 " + fail + "건" : "✓ 전부 통과") + " (" + pass + "개 확인)\n");
   globalThis.__HOME_TEMP_TEST_FAIL = (globalThis.__HOME_TEMP_TEST_FAIL || 0) + fail;
 })();

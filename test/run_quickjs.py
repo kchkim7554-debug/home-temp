@@ -112,7 +112,7 @@ def check_shell():
     check("설치 안내 시트", 'id="installSheet"' in html and 'id="installGuide"' in html)
     check("manifest 연결", 'rel="manifest" href="manifest.json"' in html)
     check("app.js · pwa.js 연결", 'src="app.js"' in html and 'src="pwa.js"' in html)
-    check("HT_APP_VERSION = 20261212a", 'HT_APP_VERSION = "20261212a"' in html)
+    check("HT_APP_VERSION = 20261220a", 'HT_APP_VERSION = "20261220a"' in html)
     check("theme-color", 'name="theme-color"' in html)
     check("모바일 뷰포트", 'name="viewport"' in html and "width=device-width" in html)
     check("뷰포트가 확대·축소를 막지 않음",
@@ -172,6 +172,39 @@ def check_shell():
           'class="gobtn bottombar"' in html and "position:sticky" in rule(".bottombar"))
     check("외부 스크립트 없음(CDN 미사용)", not re.search(r'<script[^>]+src="https?://', html))
 
+    # ── 전력·가스비 화면 (2026-12-20) ──
+    appjs = read("app.js")
+    check("전력·가스비 버튼", 'id="btnCost"' in html and 'data-go="cost"' in html and "전력 · 가스비" in html)
+    check("전력·가스비 화면", 'id="viewCost"' in html and 'id="viewCost" hidden' in html)
+    check("일일·년월 탭", 'data-costtab="daily"' in html and 'data-costtab="monthly"' in html
+          and "일일" in html and "년월" in html)
+    check("일일 기간 칩 5개", all(('data-cperiod="%s"' % p) in html for p in ("today", "24h", "7d", "15d", "30d")))
+    check("일일 그래프·툴팁", 'id="svgCostDaily"' in html and 'id="chartCostDaily"' in html
+          and 'id="tipCostDaily"' in html)
+    check("일일 리스트 열(월일·전력·가스·계·비고)",
+          all(k in html for k in ("<th>월일</th>", "<th>전력</th>", "<th>가스</th>", "<th>계</th>", "<th>비고</th>")))
+    check("년월 기준 칩(합계·전력·가스)", all(('data-cbasis="%s"' % k) in html for k in ("sum", "elec", "gas")))
+    check("년월 그래프·툴팁", 'id="svgCostYear"' in html and 'id="chartCostYear"' in html
+          and 'id="tipCostYear"' in html)
+    check("년월 표 1~12월 + 연도 행", all(("<th>%d월</th>" % m) in html for m in range(1, 13))
+          and 'id="costYearBody"' in html)
+    check("전력·가스비 그래프 높이 고정",
+          bool(re.search(r"#chartCostDaily\{[^}]*height:\s*\d+px", html))
+          and bool(re.search(r"#chartCostYear\{[^}]*height:\s*\d+px", html)))
+    check("app — 전력·가스비 자료 읽기(fetchUtility)",
+          "function fetchUtility" in appjs and "/emis_power/latest.json" in appjs
+          and "/kyle_gas/monthly_history.json" in appjs and "/kyle_gas/readings.json" in appjs)
+    check("app — 전력·가스비 순수 함수",
+          all(k in appjs for k in ("function elecDaily", "function gasDaily", "function snapBuckets",
+                                 "function costYears", "function moneyScale")))
+    check("app — 전력·가스비 일별 배분·가스 보간",
+          "info.won * r[1] / tot" in appjs and "function gasBillForUsage" in appjs)
+    check("app — 전력·가스비 주소(#/cost)", '"#/cost"' in appjs and 'h.indexOf("#/cost") === 0' in appjs)
+    check("app — 전력·가스비 그리기·다시 그리기",
+          "function renderCost" in appjs and "function drawMoneyChart" in appjs and "renderCost()" in appjs)
+    check("app — 전력·가스비 가스는 일 단위(시간별 균등 배분 안내)",
+          "24시간 균등 배분" in appjs and "가스비" in html)
+
     man = json.loads(read("manifest.json"))
     check("manifest 이름", man.get("name") == "우리집 실내온도", man.get("name"))
     check("manifest scope/start_url 이 /home-temp/",
@@ -180,9 +213,9 @@ def check_shell():
     check("manifest 아이콘 192·512·maskable", len(man.get("icons", [])) == 3)
 
     ver = json.loads(read("version.json"))
-    check("version.json = 20261212a", ver.get("version") == "20261212a", ver.get("version"))
+    check("version.json = 20261220a", ver.get("version") == "20261220a", ver.get("version"))
     check("버전 네 곳 일치(html·sw·pwa.js·version.json)",
-          'const VERSION = "20261212a"' in read("sw.js") and 'FALLBACK_VERSION = "20261212a"' in read("pwa.js"))
+          'const VERSION = "20261220a"' in read("sw.js") and 'FALLBACK_VERSION = "20261220a"' in read("pwa.js"))
 
     sw = read("sw.js")
     check("sw — 캐시 없는 패스스루", 'fetch(req, { cache: "no-store" })' in sw)
