@@ -1028,7 +1028,7 @@
     if (!list.length) return "";
     var f = list[0], l = list[list.length - 1];
     return (+f.slice(2, 4)) + "." + (+f.slice(5, 7)) + "~" +
-      (+l.slice(2, 4)) + "." + (+l.slice(5, 7)) + " (" + list.length + "개월)";
+      (+l.slice(2, 4)) + "." + (+l.slice(5, 7)) + " · " + list.length + "개월";
   }
   function gasRangeLabel(util) {
     var gm = gasModel(util && util.gas_monthly, util && util.gas_readings).monthly;
@@ -1874,10 +1874,29 @@
       : "<b>합계</b> = 전력비(" + elecTxt + ") + 가스(" + gasTxt + ").";
     var mm = elecMonthly(e);
     var cur = e.month ? mm[e.month] : null;
-    if (cur && cur.forecast && fm.elapsed_days != null && e.current_kwh != null) {
-      base += " <b>점선·~</b> = 당월 예상: " + (+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) +
-        "월 전력은 " + fm.elapsed_days + "일까지 " + comma(Math.round(e.current_kwh)) + "kWh · 당월 예상 " +
-        comma(Math.round(fm.est_total_welfare_bill)) + "원 기준. 확정 고지서가 들어오면 실적으로 바뀝니다.";
+    var elecFc = !!(cur && cur.forecast);
+    var gmodel = gasModel(u && u.gas_monthly, u && u.gas_readings);
+    var gm = gmodel.monthly;
+    var today = e.today || dayKey(Date.now());
+    var openGas = null;
+    (gasDaily(gmodel, today).cycles || []).forEach(function (c) {
+      if (!c.confirmed && !gm[c.ym]) openGas = c;
+    });
+    var gasFc = !!openGas;
+    var parts = [];
+    if (elecFc && (basis === "elec" || basis === "sum") && fm.elapsed_days != null && e.current_kwh != null) {
+      parts.push((+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) + "월 전력 = " + fm.elapsed_days +
+        "일까지 " + comma(Math.round(e.current_kwh)) + "kWh · 당월 예상 " +
+        comma(Math.round(fm.est_total_welfare_bill)) + "원 기준");
+    }
+    if (gasFc && (basis === "gas" || basis === "sum")) {
+      parts.push((+openGas.ym.slice(2, 4)) + "년 " + (+openGas.ym.slice(5, 7)) + "월 가스 = 진행 중 주기(" +
+        (+openGas.start.slice(5, 7)) + "." + (+openGas.start.slice(8, 10)) + "~" +
+        (+openGas.end.slice(5, 7)) + "." + (+openGas.end.slice(8, 10)) + ") 예상 " +
+        comma(Math.round(openGas.bill)) + "원 기준");
+    }
+    if (parts.length) {
+      base += " <b>점선·~</b> = 당월 예상: " + parts.join(" · ") + ". 확정 실적이 들어오면 그 값으로 바뀝니다.";
     }
     return base;
   }
