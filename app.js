@@ -1809,7 +1809,7 @@
       var note = (r.g == null) ? "가스 없음" : gasKindLabel(r.gKind);
       if (isToday) note = "오늘 · " + note;
       return "<tr" + (isToday ? ' class="isToday"' : "") + ">" +
-        "<td>" + pad2(q.m) + "." + pad2(q.d) + '<span class="wd">' + weekdayKo(r.day) + "</span></td>" +
+        "<td>" + pad2(q.m) + "." + pad2(q.d) + ' <span class="wd">(' + weekdayKo(r.day) + ")</span></td>" +
         '<td class="won">' + (r.e == null ? '<span class="miss">-</span>' : comma(Math.round(r.e))) + "</td>" +
         '<td class="won">' + (r.g == null ? '<span class="miss">-</span>' : comma(Math.round(r.g))) + "</td>" +
         '<td class="won sum">' + (r.s == null ? '<span class="miss">-</span>' : comma(Math.round(r.s))) + "</td>" +
