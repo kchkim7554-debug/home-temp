@@ -552,7 +552,9 @@
       });
     });
     var fm = (elec && elec.forecast_month) || {};
-    if (elec && elec.month && fm.est_total_welfare_bill != null && fm.est_total_kwh != null) {
+    var cur = (elec && elec.month) ? out[elec.month] : null;
+    /* 이번 달은 확정 고지서(actual)가 있으면 그대로 두고, 없을 때만 당월 예상으로 채운다. */
+    if (elec && elec.month && fm.est_total_welfare_bill != null && fm.est_total_kwh != null && !(cur && cur.actual)) {
       out[elec.month] = { kwh: Number(fm.est_total_kwh), won: Number(fm.est_total_welfare_bill),
         actual: false, forecast: true };
     }
@@ -934,21 +936,37 @@
     return view;
   }
 
-  /* 년월 화면용 — [{y:"2026", label:"26년", months:[{m, elec, gas, sum}(원 단위)]}] 최신 연도가 앞 */
+  /* 년월 화면용 — [{y:"2026", label:"26년", months:[{m, elec, gas, sum, elecFc, gasFc, sumFc}]}]
+     최신 연도가 앞. 값은 원 단위.
+     · 전력: 확정 고지서(welfare_is_actual) 우선, 없으면 복지할인 계산값. 당월은 확정 전이면
+       forecast_month 의 당월 예상값(forecast:true).
+     · 가스: monthly_history 확정 청구액 우선. 확정 전인 진행 중 청구월이면 현재 주기 예상 요금.
+     · *Fc = true 이면 아직 확정 전인 예상치(그래프 점선·리스트 ~ 표시). 확정 실적이 들어오면 자동으로 바뀐다. */
   function costYears(util) {
     var elec = (util && util.elec) || {};
     var em = elecMonthly(elec);
-    var gm = gasModel(util && util.gas_monthly, util && util.gas_readings).monthly;
+    var gmodel = gasModel(util && util.gas_monthly, util && util.gas_readings);
+    var gm = gmodel.monthly;
+    var today = elec.today || dayKey(Date.now());
+    var openGas = {};
+    (gasDaily(gmodel, today).cycles || []).forEach(function (c) {
+      if (!c.confirmed) openGas[c.ym] = c;
+    });
     var years = (elec.monthly_trend && elec.monthly_trend.years) || ["2024", "2025", "2026"];
     var out = [];
     years.slice().sort().reverse().forEach(function (y) {
       var row = [];
       for (var m = 1; m <= 12; m++) {
         var ym = y + "-" + pad2(m);
-        var e = em[ym] ? em[ym].won : null;
+        var ec = em[ym] || null;
         var g = gm[ym] ? gm[ym].bill : null;
+        var gasFc = false;
+        if (g == null && openGas[ym]) { g = openGas[ym].bill; gasFc = true; }
+        var e = ec ? ec.won : null;
+        var elecFc = !!(ec && ec.forecast);
         var sum = (e == null && g == null) ? null : ((e == null ? 0 : e) + (g == null ? 0 : g));
-        row.push({ m: m, elec: e, gas: g, sum: sum });
+        row.push({ m: m, elec: e, gas: g, sum: sum,
+          elecFc: elecFc, gasFc: gasFc, sumFc: !!(elecFc || gasFc) });
       }
       out.push({ y: y, label: y.slice(2) + "년", months: row });
     });
@@ -997,8 +1015,9 @@
     [["26년", "y2026", "#0d9488"], ["25년", "y2025", "#f59e0b"], ["24년", "y2024", "#6366f1"]]
       .forEach(function (r) {
         var v = p[r[1]];
+        var isFc = !!p[r[1] + "f"];
         html += '<div><b style="color:' + r[2] + '">' + r[0] + "</b> " +
-          (v == null ? "--" : fmt1(v) + "천원") + "</div>";
+          (v == null ? "--" : fmt1(v) + "천원" + (isFc ? ' <span class="estx">예상</span>' : "")) + "</div>";
       });
     return html;
   }
@@ -1658,22 +1677,43 @@
       var ser = [];
       pts.forEach(function (p) {
         var v = p[ln.key];
-        if (typeof v === "number" && isFinite(v)) ser.push({ ts: p.ts, v: v });
+        if (typeof v === "number" && isFinite(v)) ser.push({ ts: p.ts, v: v, fc: !!(ln.fc && p[ln.fc]) });
       });
-      segments(ser, o.gap).forEach(function (seg) {
+      /* 예상치 구간(ln.fc 가 true 인 점)은 직전 점에서 이어 점선으로 긋는다 */
+      var cut = -1;
+      for (var ci = 0; ci < ser.length; ci++) { if (ser[ci].fc) { cut = ci; break; } }
+      var solid = ser, dashed = [];
+      if (cut === 0) { solid = []; dashed = ser; }
+      else if (cut > 0) { solid = ser.slice(0, cut); dashed = ser.slice(cut - 1); }
+      segments(solid, o.gap).forEach(function (seg) {
         svg.appendChild(el("path", {
           d: linePath(seg, xFor, yFor), fill: "none", stroke: ln.color,
           "stroke-width": String(ln.width || 2), "stroke-linejoin": "round", "stroke-linecap": "round"
         }));
       });
+      segments(dashed, o.gap).forEach(function (seg) {
+        svg.appendChild(el("path", {
+          d: linePath(seg, xFor, yFor), fill: "none", stroke: ln.color,
+          "stroke-width": String(ln.width || 2), "stroke-linejoin": "round", "stroke-linecap": "round",
+          "stroke-dasharray": "5 4"
+        }));
+      });
       if (o.markers && ser.length && ser.length <= 40) {
         ser.forEach(function (p) {
-          svg.appendChild(el("circle", { cx: xFor(p.ts), cy: yFor(p.v), r: 1.9, fill: ln.color, "fill-opacity": ".85" }));
+          if (p.fc) {
+            svg.appendChild(el("circle", { cx: xFor(p.ts), cy: yFor(p.v), r: 2.4, fill: "#fff", stroke: ln.color, "stroke-width": 1.7 }));
+          } else {
+            svg.appendChild(el("circle", { cx: xFor(p.ts), cy: yFor(p.v), r: 1.9, fill: ln.color, "fill-opacity": ".85" }));
+          }
         });
       }
       if (ser.length) {
         var last = ser[ser.length - 1];
-        svg.appendChild(el("circle", { cx: xFor(last.ts), cy: yFor(last.v), r: 3, fill: ln.color, stroke: "#fff", "stroke-width": 1.5 }));
+        if (last.fc) {
+          svg.appendChild(el("circle", { cx: xFor(last.ts), cy: yFor(last.v), r: 3.4, fill: "#fff", stroke: ln.color, "stroke-width": 2 }));
+        } else {
+          svg.appendChild(el("circle", { cx: xFor(last.ts), cy: yFor(last.v), r: 3, fill: ln.color, stroke: "#fff", "stroke-width": 1.5 }));
+        }
       }
     });
 
@@ -1726,6 +1766,7 @@
     var byYear = {};
     (years || []).forEach(function (yr) { byYear[yr.y] = yr; });
     var points = [];
+    var fcKey = basis === "elec" ? "elecFc" : basis === "gas" ? "gasFc" : "sumFc";
     for (var m = 1; m <= 12; m++) {
       var p = { ts: (m - 1) * STEP, m: m, basis: basis };
       defs.forEach(function (d) {
@@ -1733,11 +1774,12 @@
         var c = yr ? yr.months[m - 1] : null;
         var v = c ? c[basis] : null;
         p[d[1]] = (v == null) ? null : v / 1000;
+        p[d[1] + "f"] = !!(c && c[fcKey]);
       });
       points.push(p);
     }
     var lines = defs.map(function (d) {
-      return { key: d[1], color: COST_COLORS[String(d[0])], width: d[0] === 2026 ? 2.4 : 1.9 };
+      return { key: d[1], fc: d[1] + "f", color: COST_COLORS[String(d[0])], width: d[0] === 2026 ? 2.4 : 1.9 };
     });
     var mticks = points.map(function (p) { return { ts: p.ts, label: p.m + "월" }; });
     drawMoneyChart("costYear", {
@@ -1784,20 +1826,20 @@
         var cls = [];
         if (idx === 0) cls.push("grpstart");
         if (k === "sum") cls.push("totalrow");
-        var total = 0, any = false;
+        var fcKey = k === "elec" ? "elecFc" : k === "gas" ? "gasFc" : "sumFc";
+        var total = 0, any = false, anyFc = false;
         var cells = yr.months.map(function (c) {
           var v = c[k];
           if (v == null) return '<td class="z">-</td>';
           any = true; total += v;
-          var txt = fmtCheon(v);
-          var ym = yr.y + "-" + pad2(c.m);
-          if (forecastYm && ym === forecastYm && (k === "elec" || k === "sum")) txt += '<span class="star">*</span>';
-          return "<td>" + txt + "</td>";
+          if (c[fcKey]) { anyFc = true; return '<td class="est">~' + fmtCheon(v) + "</td>"; }
+          return "<td>" + fmtCheon(v) + "</td>";
         }).join("");
         html += '<tr' + (cls.length ? ' class="' + cls.join(" ") + '"' : "") + ">" +
           (idx === 0 ? '<th class="stk0" rowspan="3">' + yr.y.slice(2) + "년</th>" : "") +
           '<th class="stk1">' + (k === "elec" ? "전력" : k === "gas" ? "가스" : "합계") + "</th>" +
-          cells + '<td class="sumcol">' + (any ? (total / 1000).toFixed(1) : "-") + "</td></tr>";
+          cells + '<td class="sumcol' + (anyFc ? " est" : "") + '">' +
+          (any ? (anyFc ? "~" : "") + (total / 1000).toFixed(1) : "-") + "</td></tr>";
       });
     });
     body.innerHTML = html;
@@ -1830,21 +1872,18 @@
     var base = basis === "elec" ? "<b>전력비</b>: " + elecTxt + "."
       : basis === "gas" ? "<b>가스비</b>: " + gasTxt + "."
       : "<b>합계</b> = 전력비(" + elecTxt + ") + 가스(" + gasTxt + ").";
-    if (e.month && fm.est_total_welfare_bill != null && e.current_kwh != null && fm.elapsed_days != null) {
-      base += " " + (+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) + "월 전력(*)은 " + fm.elapsed_days +
-        "일까지 " + comma(Math.round(e.current_kwh)) + "kWh · 당월 예상 " +
-        comma(Math.round(fm.est_total_welfare_bill)) + "원 기준.";
+    var mm = elecMonthly(e);
+    var cur = e.month ? mm[e.month] : null;
+    if (cur && cur.forecast && fm.elapsed_days != null && e.current_kwh != null) {
+      base += " <b>점선·~</b> = 당월 예상: " + (+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) +
+        "월 전력은 " + fm.elapsed_days + "일까지 " + comma(Math.round(e.current_kwh)) + "kWh · 당월 예상 " +
+        comma(Math.round(fm.est_total_welfare_bill)) + "원 기준. 확정 고지서가 들어오면 실적으로 바뀝니다.";
     }
     return base;
   }
   function costYearListNote(u) {
-    var e = (u && u.elec) || {};
-    var cur = "";
-    if (e.month) {
-      cur = "<b>*</b> " + (+e.month.slice(2, 4)) + "년 " + (+e.month.slice(5, 7)) +
-        "월 전력은 진행 중 예상치예요. ";
-    }
-    return cur + "전력은 아파트아이 실제 고지서를 우선하고 그 밖은 EMIS 표준요금에 장애인 복지할인을 반영해 계산한 값. 가스는 서울도시가스 청구액이며 월은 검침 주기 기준(예: 12월분 = 11.12~12.11)이에요.";
+    return "<b>~</b> = 아직 확정 전인 예상치(그래프에서는 점선). 확정 실적(전력 실제 고지서·가스 확정 청구)이 들어오면 그 값으로 자동으로 바뀝니다. " +
+      "전력은 아파트아이 실제 고지서를 우선하고 그 밖은 EMIS 표준요금에 장애인 복지할인을 반영해 계산한 값. 가스는 서울도시가스 청구액이며 월은 검침 주기 기준(예: 12월분 = 11.12~12.11)이에요.";
   }
 
   function syncCostHint() {
@@ -1870,6 +1909,13 @@
       if ($("noteCostYear")) $("noteCostYear").innerHTML = costYearNote(u, state.costBasis);
       if ($("noteCostYearList")) $("noteCostYearList").innerHTML = costYearListNote(u);
       setText($("costYearCnt"), "단위: 천원");
+      var anyFc = false;
+      (years || []).forEach(function (yr) {
+        yr.months.forEach(function (c) {
+          if (state.costBasis === "sum" ? c.sumFc : state.costBasis === "elec" ? c.elecFc : c.gasFc) anyFc = true;
+        });
+      });
+      if ($("legendCostFc")) $("legendCostFc").hidden = !anyFc;
     }
   }
 

@@ -313,6 +313,9 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
 .ytable .sumcol{font-weight:800;border-left:1px solid var(--line);padding-right:7px}
 .ytable td.z{color:var(--dim)}
 .ytable .star{color:var(--mint2);font-weight:800;margin-left:1px}
+.ytable td.est{color:#0d9f76;font-weight:800;border-bottom:1px dashed #0d9f76}
+.legend i.dash{width:14px;height:0;border-top:2px dashed #5b7688;border-radius:0}
+.tip .estx{color:#0d9f76;font-weight:800;font-size:9.5px}
 </style>
 </head>
 <body>
@@ -563,6 +566,7 @@ tr.daysep td .c{color:var(--dim);font-weight:600;margin-left:5px}
           <span><i style="background:#0d9488"></i>26년</span>
           <span><i style="background:#f59e0b"></i>25년</span>
           <span><i style="background:#6366f1"></i>24년</span>
+          <span id="legendCostFc" hidden><i class="dash"></i>예상</span>
           <span class="rng" id="rangeCostYear"></span>
         </div>
         <div class="chart" id="chartCostYear">

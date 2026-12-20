@@ -543,6 +543,34 @@
     eq("26년 12월 합계", yrs[0].months[11].sum, 83470 + 87340);
     eq("25년 12월 전력은 실제 고지서", yrs[1].months[11].elec, 89470);
     eq("11월 가스", yrs[0].months[10].gas, 30530);
+    eq("26년 12월 전력은 예상 표시", yrs[0].months[11].elecFc, true);
+    eq("26년 12월 가스는 확정(예상 아님)", yrs[0].months[11].gasFc, false);
+    eq("26년 12월 합계는 예상 포함", yrs[0].months[11].sumFc, true);
+    eq("26년 11월 전력은 예상 아님", yrs[0].months[10].elecFc, false);
+
+    // 자동 전환: 당월 전력이 실제 고지서(actual)로 들어오면 예상 대신 실적을 쓴다
+    var eFix2 = JSON.parse(JSON.stringify(eFix));
+    eFix2.monthly_trend.data["2026"].items[1].welfare_is_actual = true;
+    eFix2.monthly_trend.data["2026"].items[1].welfare_bill = 76500;
+    var yrs2 = A.costYears({ elec: eFix2, gas_monthly: u.gas_monthly, gas_readings: u.gas_readings });
+    eq("확정 고지서가 있으면 실적을 우선", yrs2[0].months[11].elec, 76500);
+    eq("확정 고지서면 예상 표시 해제", yrs2[0].months[11].elecFc, false);
+    eq("가스도 확정이면 합계 예상 해제", yrs2[0].months[11].sumFc, false);
+
+    // 가스 확정 청구가 없으면 진행 중 주기 예상 요금을 당월 예상으로 넣는다
+    var uGasOpen = {
+      elec: { today: "2026-12-20", month: "2026-12", monthly_trend: eFix.monthly_trend,
+        forecast_month: eFix.forecast_month, daily_compare: eFix.daily_compare, hourly_snaps: [] },
+      gas_monthly: { months: { "2026-11": { usage: 38, bill: 30530 },
+        "2025-12": { usage: 134, bill: 119790 }, "2024-12": { usage: 118, bill: 103170 } } },
+      gas_readings: { "2026-11-11": { reading: 3205, note: "자가검침" }, "2026-12-11": { reading: 3318, note: "자가검침" },
+        "2026-12-20": { reading: 3360.591, note: "중간점검" } }
+    };
+    var yrs3 = A.costYears(uGasOpen);
+    ok("가스 확정 청구가 없으면 진행 중 주기 예상으로 채운다", yrs3[0].months[11].gas > 0, yrs3[0].months[11].gas);
+    eq("그 가스는 예상 표시", yrs3[0].months[11].gasFc, true);
+    eq("가스 확정 청구가 있는 달은 그대로", yrs3[0].months[10].gas, 30530);
+    eq("가스 확정 청구가 있는 달은 예상 아님", yrs3[0].months[10].gasFc, false);
 
     var sc = A.moneyScale([6000]);
     eq("금액 눈금 0에서 시작", sc.min, 0);
@@ -554,8 +582,10 @@
     var t1 = A.tipCostDaily({ ts: A.dayStart("2026-12-20") + 43200000, wd: "일", kindLabel: "중간점검", e: 1779, g: 3395, s: 5174 });
     ok("일일 툴팁 제목·종류", t1.indexOf("12.20") >= 0 && t1.indexOf("중간점검") >= 0);
     ok("일일 툴팁 세 금액", t1.indexOf("전력비") >= 0 && t1.indexOf("가스비") >= 0 && t1.indexOf("합계") >= 0);
-    var t2 = A.tipCostYear({ m: 12, basis: "sum", y2026: 170.8, y2025: 209.3, y2024: 175.5 });
+    var t2 = A.tipCostYear({ m: 12, basis: "sum", y2026: 170.8, y2026f: true, y2025: 209.3, y2024: 175.5 });
     ok("년월 툴팁 연도 3개", t2.indexOf("26년") >= 0 && t2.indexOf("25년") >= 0 && t2.indexOf("24년") >= 0 && t2.indexOf("170.8") >= 0);
+    ok("년월 툴팁 예상 표시", t2.indexOf("예상") >= 0);
+    ok("확정 연도에는 예상 없음", t2.indexOf("209.3천원") >= 0 && t2.indexOf("209.3천원 <") < 0);
   }
 
 
