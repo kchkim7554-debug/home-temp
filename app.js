@@ -1878,9 +1878,10 @@
     var gmodel = gasModel(u && u.gas_monthly, u && u.gas_readings);
     var gm = gmodel.monthly;
     var today = e.today || dayKey(Date.now());
+    var years = (e.monthly_trend && e.monthly_trend.years) || [];
     var openGas = null;
     (gasDaily(gmodel, today).cycles || []).forEach(function (c) {
-      if (!c.confirmed && !gm[c.ym]) openGas = c;
+      if (!c.confirmed && !gm[c.ym] && years.indexOf(c.ym.slice(0, 4)) >= 0) openGas = c;
     });
     var gasFc = !!openGas;
     var parts = [];
