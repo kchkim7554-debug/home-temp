@@ -941,7 +941,7 @@
      · 전력: 확정 고지서(welfare_is_actual) 우선, 없으면 복지할인 계산값. 당월은 확정 전이면
        forecast_month 의 당월 예상값(forecast:true).
      · 가스: monthly_history 확정 청구액 우선. 확정 전인 진행 중 청구월이면 현재 주기 예상 요금.
-     · *Fc = true 이면 아직 확정 전인 예상치(그래프 점선·리스트 ~ 표시). 확정 실적이 들어오면 자동으로 바뀐다. */
+     · *Fc = true 이면 아직 확정 전인 예상치(그래프 점선·리스트 '예상' 표시). 확정 실적이 들어오면 자동으로 바뀐다. */
   function costYears(util) {
     var elec = (util && util.elec) || {};
     var em = elecMonthly(elec);
@@ -1832,14 +1832,14 @@
           var v = c[k];
           if (v == null) return '<td class="z">-</td>';
           any = true; total += v;
-          if (c[fcKey]) { anyFc = true; return '<td class="est">~' + fmtCheon(v) + "</td>"; }
+          if (c[fcKey]) { anyFc = true; return '<td class="est">' + fmtCheon(v) + '<span class="estk">예상</span></td>'; }
           return "<td>" + fmtCheon(v) + "</td>";
         }).join("");
         html += '<tr' + (cls.length ? ' class="' + cls.join(" ") + '"' : "") + ">" +
           (idx === 0 ? '<th class="stk0" rowspan="3">' + yr.y.slice(2) + "년</th>" : "") +
           '<th class="stk1">' + (k === "elec" ? "전력" : k === "gas" ? "가스" : "합계") + "</th>" +
           cells + '<td class="sumcol' + (anyFc ? " est" : "") + '">' +
-          (any ? (anyFc ? "~" : "") + (total / 1000).toFixed(1) : "-") + "</td></tr>";
+          (any ? (total / 1000).toFixed(1) + (anyFc ? '<span class="estk">예상</span>' : "") : "-") + "</td></tr>";
       });
     });
     body.innerHTML = html;
@@ -1897,12 +1897,12 @@
         comma(Math.round(openGas.bill)) + "원 기준");
     }
     if (parts.length) {
-      base += " <b>점선·~</b> = 당월 예상: " + parts.join(" · ") + ". 확정 실적이 들어오면 그 값으로 바뀝니다.";
+      base += " <b>점선·예상 표기</b> = 당월 예상: " + parts.join(" · ") + ". 확정 실적이 들어오면 그 값으로 바뀝니다.";
     }
     return base;
   }
   function costYearListNote(u) {
-    return "<b>~</b> = 아직 확정 전인 예상치(그래프에서는 점선). 확정 실적(전력 실제 고지서·가스 확정 청구)이 들어오면 그 값으로 자동으로 바뀝니다. " +
+    return "<b>예상</b> = 아직 확정 전인 예상치(그래프에서는 점선). 확정 실적(전력 실제 고지서·가스 확정 청구)이 들어오면 그 값으로 자동으로 바뀝니다. " +
       "전력은 아파트아이 실제 고지서를 우선하고 그 밖은 EMIS 표준요금에 장애인 복지할인을 반영해 계산한 값. 가스는 서울도시가스 청구액이며 월은 검침 주기 기준(예: 12월분 = 11.12~12.11)이에요.";
   }
 
